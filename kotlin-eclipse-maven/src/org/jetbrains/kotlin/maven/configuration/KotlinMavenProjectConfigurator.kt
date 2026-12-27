@@ -44,8 +44,14 @@ class KotlinMavenProjectConfigurator : AbstractSourcesGenerationProjectConfigura
         }
 
 
+        // The language version of a project is the version of its Kotlin plugin, unless it's set explicitly
+        plugin.version?.let(::closestLanguageVersion)?.takeIf { it > LanguageVersion.LATEST_STABLE }?.let {
+            compilerProperties.languageVersion = it
+            configurationChanged = true
+        }
+
         configureProperty("languageVersion", "kotlin.compiler.languageVersion") {
-            compilerProperties.languageVersion = LanguageVersion.fromVersionString(it) ?: LanguageVersion.LATEST_STABLE
+            compilerProperties.languageVersion = closestLanguageVersion(it) ?: LanguageVersion.LATEST_STABLE
         }
 
         configureProperty("apiVersion", "kotlin.compiler.apiVersion") {
@@ -54,7 +60,7 @@ class KotlinMavenProjectConfigurator : AbstractSourcesGenerationProjectConfigura
         }
 
         configureProperty("jvmTarget", "kotlin.compiler.jvmTarget") {
-            compilerProperties.jvmTarget = JvmTarget.fromString(it) ?: JvmTarget.DEFAULT
+            compilerProperties.jvmTarget = closestJvmTarget(it)
         }
 
         getCompilerFlags(plugin.configuration)?.also {
@@ -86,6 +92,24 @@ class KotlinMavenProjectConfigurator : AbstractSourcesGenerationProjectConfigura
             classpath.addEntry(KotlinClasspathContainer.CONTAINER_ENTRY)
             AbstractProjectConfigurator.addNature(request.mavenProjectFacade.project, KotlinNature.KOTLIN_NATURE, monitor)
         }
+    }
+
+    /** Versions newer than the bundled compiler supports are replaced with the latest one it can work with. */
+    private fun closestLanguageVersion(version: String): LanguageVersion? {
+        val (major, minor) = version.split('.', '-').map { it.toIntOrNull() }.takeIf { it.size >= 2 } ?: return null
+        if (major == null || minor == null) return null
+
+        // Language version 2.0 switches the compiler to K2, which the plugin doesn't support
+        return if (major > 1 || minor > 9) LanguageVersion.KOTLIN_1_9
+        else LanguageVersion.fromVersionString("$major.$minor")
+    }
+
+    private fun closestJvmTarget(target: String): JvmTarget {
+        JvmTarget.fromString(target)?.let { return it }
+
+        val latest = JvmTarget.values().maxByOrNull { it.majorVersion } ?: JvmTarget.DEFAULT
+        val isNewer = target.toIntOrNull()?.let { it > latest.description.toInt() } ?: false
+        return if (isNewer) latest else JvmTarget.DEFAULT
     }
 
     private fun getCompilerFlags(configuration: Any?): String? =

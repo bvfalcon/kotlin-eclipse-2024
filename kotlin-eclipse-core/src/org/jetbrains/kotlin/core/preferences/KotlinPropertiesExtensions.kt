@@ -46,5 +46,24 @@ private val KotlinProperties.analyzerCompilerFlags: Map<AnalysisFlag<*>, Any?>
         CompilerFlagsMapping.flagByString(key)?.invoke(value)
     }.orEmpty().toMap()
 
+/**
+ * Libraries may be compiled with a newer Kotlin than the bundled one. Without this flag every usage of
+ * such a library (including the project's own kotlin-stdlib) is reported as an error.
+ */
+val defaultAnalysisFlags: Map<AnalysisFlag<*>, Any?> = mapOf(
+    AnalysisFlags.skipMetadataVersionCheck to true,
+    // Classes compiled with an experimental language version (1.9 for the bundled compiler) are marked as pre-release
+    AnalysisFlags.skipPrereleaseCheck to true
+)
+
 val KotlinProperties.languageVersionSettings: LanguageVersionSettings
-    get() = LanguageVersionSettingsImpl(languageVersion, apiVersion, analyzerCompilerFlags)
+    get() = LanguageVersionSettingsImpl(
+        languageVersion,
+        apiVersion,
+        defaultAnalysisFlags + analyzerCompilerFlags,
+        extraLanguageFeatures.associateWith { LanguageFeature.State.ENABLED }
+    )
+
+/** Features which are stable in the selected language version, but still disabled in the bundled compiler. */
+val KotlinProperties.extraLanguageFeatures: List<LanguageFeature>
+    get() = if (languageVersion >= LanguageVersion.KOTLIN_1_9) listOf(LanguageFeature.EnumEntries) else emptyList()

@@ -6,6 +6,7 @@ import com.intellij.buildsupport.utils.FileUtils
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Label
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 import java.nio.file.FileSystems
@@ -229,6 +230,53 @@ fun raiseJavaVersionLimit(jar: File) {
     }
 }
 
+/**
+ * VersionSpecificBehaviorKt.isKotlin1Dot4OrLater() checks for `major == 1 && minor >= 4`, so the compiler fails to
+ * parse *.kotlin_module files of libraries compiled with Kotlin 2.x. The method is replaced with a proper comparison.
+ */
+fun supportKotlin2ModuleFiles(jar: File) {
+    FileSystems.newFileSystem(jar.toPath(), null as ClassLoader?).use { zip ->
+        val classFile = zip.getPath("org/jetbrains/kotlin/metadata/deserialization/VersionSpecificBehaviorKt.class")
+        val reader = ClassReader(Files.readAllBytes(classFile))
+        val writer = ClassWriter(reader, ClassWriter.COMPUTE_MAXS or ClassWriter.COMPUTE_FRAMES)
+        val version = "org/jetbrains/kotlin/metadata/deserialization/BinaryVersion"
+        var patched = 0
+        reader.accept(object : ClassVisitor(Opcodes.ASM9, writer) {
+            override fun visitMethod(access: Int, name: String, descriptor: String,
+                                     signature: String?, exceptions: Array<out String>?): MethodVisitor? {
+                val method = super.visitMethod(access, name, descriptor, signature, exceptions)
+                if (name != "isKotlin1Dot4OrLater") return method
+
+                // return major * 100 + minor >= 104
+                patched++
+                val older = Label()
+                with(method) {
+                    visitCode()
+                    visitVarInsn(Opcodes.ALOAD, 0)
+                    visitMethodInsn(Opcodes.INVOKEVIRTUAL, version, "getMajor", "()I", false)
+                    visitIntInsn(Opcodes.BIPUSH, 100)
+                    visitInsn(Opcodes.IMUL)
+                    visitVarInsn(Opcodes.ALOAD, 0)
+                    visitMethodInsn(Opcodes.INVOKEVIRTUAL, version, "getMinor", "()I", false)
+                    visitInsn(Opcodes.IADD)
+                    visitIntInsn(Opcodes.BIPUSH, 104)
+                    visitJumpInsn(Opcodes.IF_ICMPLT, older)
+                    visitInsn(Opcodes.ICONST_1)
+                    visitInsn(Opcodes.IRETURN)
+                    visitLabel(older)
+                    visitInsn(Opcodes.ICONST_0)
+                    visitInsn(Opcodes.IRETURN)
+                    visitMaxs(0, 0)
+                    visitEnd()
+                }
+                return null
+            }
+        }, 0)
+        check(patched == 1) { "Expected 1 isKotlin1Dot4OrLater() method, found $patched" }
+        Files.write(classFile, writer.toByteArray())
+    }
+}
+
 val extractPackagesFromKTCompiler by tasks.registering(Jar::class) {
     dependsOn(downloadKotlinCompilerPluginAndExtractSelectedJars)
     dependsOn(downloadKotlinxLibraries)
@@ -244,6 +292,7 @@ val extractPackagesFromKTCompiler by tasks.registering(Jar::class) {
         file("$libDir/kotlin-compiler.jar").delete()
         file("$libDir/kotlin-compiler-tmp.jar").renameTo(file("$libDir/kotlin-compiler.jar"))
         raiseJavaVersionLimit(file("$libDir/kotlin-compiler.jar"))
+        supportKotlin2ModuleFiles(file("$libDir/kotlin-compiler.jar"))
     }
 }
 

@@ -76,6 +76,11 @@ public class KotlinFileStore(file: File) : LocalFile(file) {
         throw CoreException(Status.CANCEL_STATUS)
     }
 
+    // LocalFile reads the bytes straight from the disk, where light classes don't exist.
+    // JDT gets class files through this method, so without it Java code can't see Kotlin classes.
+    override public fun readAllBytes(options: Int, monitor: IProgressMonitor?): ByteArray =
+            openInputStream(options, monitor).use { it.readBytes() }
+
     override public fun fetchInfo(options: Int, monitor: IProgressMonitor?): IFileInfo {
         val info = super.fetchInfo(options, monitor) as FileInfo
         if (Util.isClassFileName(getName())) {
@@ -104,6 +109,13 @@ public class KotlinFileStore(file: File) : LocalFile(file) {
 
         return emptyArray()
     }
+
+    // LocalFile lists the directory on the disk. Workspace refresh relies on this method and
+    // would remove all the light classes, because there are no such files.
+    override public fun childInfos(options: Int, monitor: IProgressMonitor?): Array<IFileInfo> =
+            childNames(options, monitor)
+                    .map { getChild(it).fetchInfo(options, monitor) }
+                    .toTypedArray()
 
     override fun getFileSystem(): IFileSystem = KotlinFileSystem.getInstance()
 
