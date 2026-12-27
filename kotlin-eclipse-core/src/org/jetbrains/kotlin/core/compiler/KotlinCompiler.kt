@@ -10,6 +10,7 @@ import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.EXCEPTION
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSourceLocation
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
+import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
 import org.jetbrains.kotlin.config.CompilerConfiguration
@@ -18,6 +19,8 @@ import org.jetbrains.kotlin.core.filesystem.KotlinLightClassManager.Companion.KO
 import org.jetbrains.kotlin.core.launch.CompilerOutputData
 import org.jetbrains.kotlin.core.launch.CompilerOutputParser
 import org.jetbrains.kotlin.core.launch.KotlinCLICompiler
+import org.jetbrains.kotlin.core.log.KotlinLogger
+import org.jetbrains.kotlin.core.preferences.KotlinProperties
 import org.jetbrains.kotlin.core.model.KOTLIN_COMPILER_PATH
 import org.jetbrains.kotlin.core.model.KotlinEnvironment
 import org.jetbrains.kotlin.core.preferences.CompilerPlugin
@@ -25,6 +28,7 @@ import org.jetbrains.kotlin.core.utils.DependencyResolverException
 import org.jetbrains.kotlin.core.utils.ProjectUtils
 import org.jetbrains.kotlin.incremental.makeIncrementally
 import java.io.*
+import org.eclipse.jdt.launching.JavaRuntime
 
 object KotlinCompiler {
 
@@ -88,7 +92,9 @@ object KotlinCompiler {
     }
 
     private fun execKotlinCompiler(arguments: Array<String>): KotlinCompilerResult = with(ByteArrayOutputStream()) {
-        KotlinCLICompiler.doMain(K2JVMCompiler(), PrintStream(this), arguments)
+        val exitCode = KotlinCLICompiler.doMain(K2JVMCompiler(), PrintStream(this), arguments)
+        // Otherwise a failed build before launch leaves no trace but a ClassNotFoundException
+        if (exitCode != ExitCode.OK) KotlinLogger.logWarning("Kotlin compiler finished with $exitCode: ${this}")
         parseCompilerOutput(BufferedReader(StringReader(this.toString())))
     }
 
@@ -100,12 +106,12 @@ object KotlinCompiler {
         destination = outputDir.absolutePath
         moduleName = "kotlin-eclipse-plugin"
 
-        val jdkUndefined = kotlinProperties.isJDKHomUndefined()
-        kotlinProperties.jdkHome?.takeUnless { jdkUndefined }?.let { jdkHomePath ->
+        val jdkHomePath = getJdkHome(javaProject, kotlinProperties)
+        if (jdkHomePath != null) {
             jdkHome = jdkHomePath
-        } ?: {
+        } else {
             noJdk = true
-        }()
+        }
 
         noStdlib = true
         jvmTarget = kotlinProperties.jvmTarget.description
@@ -129,13 +135,24 @@ object KotlinCompiler {
         pluginOptions = pluginOptionsList.toTypedArray()
 
         val tempFiles = try {
-            ProjectUtils.collectClasspathWithDependenciesForLaunch(javaProject, jdkUndefined)
+            ProjectUtils.collectClasspathWithDependenciesForLaunch(javaProject, jdkHomePath == null)
         } catch (e: DependencyResolverException) {
             e.resolvedFiles
         }
 
         classpath = tempFiles.joinToString(separator = System.getProperty("path.separator")) { it.absolutePath }
     }
+
+    /**
+     * JDK home to pass to the compiler, or null to take the JRE libraries from the classpath.
+     * Since Java 9 the JRE classpath consists of jrt-fs.jar only, and the compiler can't read
+     * the JDK classes from it, so it needs the home of the project's JRE.
+     */
+    private fun getJdkHome(javaProject: IJavaProject, properties: KotlinProperties): String? =
+            properties.jdkHome?.takeUnless { it.isBlank() }
+                    ?: JavaRuntime.getVMInstall(javaProject)?.installLocation
+                            ?.takeIf { File(it, "lib/jrt-fs.jar").isFile }
+                            ?.absolutePath
 
     private fun configureCompilerArguments(
             javaProject: IJavaProject, outputDir: String, sourceDirs: List<File>
@@ -146,11 +163,13 @@ object KotlinCompiler {
         add("-kotlin-home")
         add(ProjectUtils.ktHome)
 
-        val jdkUndefined = kotlinProperties.isJDKHomUndefined()
-        kotlinProperties.jdkHome?.takeUnless { jdkUndefined }?.let { jdkHomePath ->
+        val jdkHomePath = getJdkHome(javaProject, kotlinProperties)
+        if (jdkHomePath != null) {
             add("-jdk-home")
             add(jdkHomePath)
-        } ?: add("-no-jdk")
+        } else {
+            add("-no-jdk")
+        }
 
 
         add("-no-stdlib") // Because we add runtime into the classpath
@@ -175,7 +194,7 @@ object KotlinCompiler {
         add("-classpath")
 
         val tempFiles = try {
-            ProjectUtils.collectClasspathWithDependenciesForLaunch(javaProject, jdkUndefined)
+            ProjectUtils.collectClasspathWithDependenciesForLaunch(javaProject, jdkHomePath == null)
         } catch (e: DependencyResolverException) {
             e.resolvedFiles
         }

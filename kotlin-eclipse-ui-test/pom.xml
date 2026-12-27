@@ -64,7 +64,8 @@
 				<artifactId>kotlin-maven-plugin</artifactId>
 				<version>${kotlin.version}</version>
 				<configuration>
-					<jvmTarget>17</jvmTarget>
+					<jvmTarget>25</jvmTarget>
+					<languageVersion>1.9</languageVersion>
 				</configuration>
 				<executions>
 					<execution>

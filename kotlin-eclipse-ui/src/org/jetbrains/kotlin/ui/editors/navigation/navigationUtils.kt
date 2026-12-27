@@ -384,4 +384,4 @@ private fun openInEditor(file: IFile): IEditorPart {
     return IDE.openEditor(page, file, false)
 }
 
-private fun IPath.createSourceMapperWithRoot(): SourceMapper = SourceMapper(this, "", emptyMap<Any, Any>())
+private fun IPath.createSourceMapperWithRoot(): SourceMapper = SourceMapper(this, "", mutableMapOf<String, String>())
