@@ -46,7 +46,7 @@ import org.eclipse.core.resources.IFile
 import org.jetbrains.kotlin.core.builder.KotlinPsiManager
 import org.eclipse.ui.dialogs.ListDialog
 import org.eclipse.jdt.internal.ui.viewsupport.JavaUILabelProvider
-import org.eclipse.compare.internal.ListContentProvider
+import org.eclipse.jface.viewers.ArrayContentProvider
 import org.eclipse.jface.window.Window
 import org.eclipse.ui.PlatformUI
 
@@ -65,7 +65,7 @@ fun chooseFile(jetFiles: List<KtFile>): IFile? {
     dialog.setBlockOnOpen(true)
     dialog.setMessage("Select a Kotlin file to navigate")
     dialog.setTitle("Choose Kotlin file")
-    dialog.setContentProvider(ListContentProvider())
+    dialog.setContentProvider(ArrayContentProvider.getInstance())
     dialog.setLabelProvider(JavaUILabelProvider())
     
     dialog.setInput(eclipseFiles)

@@ -150,7 +150,7 @@ open class KotlinCompletionProposal constructor(
         return KotlinCompletionUtils.applicableNameFor(identiferInfo.identifierPart, replacementString)
     }
 
-    override fun getSelection(document: IDocument): Point? = Point(selectedOffset, 0)
+    override fun getSelection(document: IDocument): Point? = SwtPoints.point(selectedOffset, 0)
 
     override fun getAdditionalProposalInfo(): String? = additionalInfo
 
@@ -202,7 +202,7 @@ class KotlinImportTypeCompletionProposal(
 
     override fun getSelection(document: IDocument): Point? {
         val selection = super.getSelection(document)
-        return if (importShift > 0 && selection != null) Point(selection.x + importShift, 0) else selection
+        return if (importShift > 0 && selection != null) SwtPoints.point(selection.x + importShift, 0) else selection
     }
 
     override fun getRelevance(): Int {
@@ -233,7 +233,7 @@ class KotlinImportCallableCompletionProposal(
 
     override fun getSelection(document: IDocument): Point? {
         val selection = super.getSelection(document)
-        return if (importShift > 0 && selection != null) Point(selection.x + importShift, 0) else selection
+        return if (importShift > 0 && selection != null) SwtPoints.point(selection.x + importShift, 0) else selection
     }
 
     override fun getRelevance(): Int = -1
