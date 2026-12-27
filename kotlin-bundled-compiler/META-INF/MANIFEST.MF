@@ -4,7 +4,7 @@ Bundle-Name: Bundled Kotlin Compiler
 Bundle-SymbolicName: org.jetbrains.kotlin.bundled-compiler;singleton:=true
 Bundle-Version: 1.8.10.qualifier
 Bundle-Vendor: JetBrains
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ClassPath: .,
  lib/ide-common.jar,
  lib/kotlin-compiler.jar,
@@ -29,6 +29,7 @@ Bundle-ClassPath: .,
  lib/kotlin-scripting-jvm.jar,
  lib/kotlinx-coroutines-core.jar
 Export-Package: com.google.common.collect,
+ kotlin.enums,
  com.intellij,
  org.jetbrains.kotlin.idea.util.application,
  org.jetbrains.kotlin.idea.caches.resolve,

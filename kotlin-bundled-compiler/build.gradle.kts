@@ -3,6 +3,22 @@ import com.intellij.buildsupport.resolve.http.HttpArtifact
 import com.intellij.buildsupport.resolve.http.HttpArtifactsResolver
 import com.intellij.buildsupport.resolve.http.idea.IntellijIdeaArtifactsResolver
 import com.intellij.buildsupport.utils.FileUtils
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+import java.nio.file.FileSystems
+import java.nio.file.Files
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath("org.ow2.asm:asm:9.8")
+    }
+}
 
 apply(plugin = "base")
 
@@ -182,6 +198,37 @@ val extractPackagesFromPlugin by tasks.registering(Jar::class) {
     }
 }
 
+// The bundled compiler rejects Java 25 and later: JavaVersion.parse() has a hardcoded upper bound of 25,
+// and Eclipse 2026-12 runs on Java 25. Raise the bound in the bytecode.
+fun raiseJavaVersionLimit(jar: File) {
+    FileSystems.newFileSystem(jar.toPath(), null as ClassLoader?).use { zip ->
+        val classFile = zip.getPath("com/intellij/util/lang/JavaVersion.class")
+        val reader = ClassReader(Files.readAllBytes(classFile))
+        val writer = ClassWriter(reader, 0)
+        var patched = 0
+        reader.accept(object : ClassVisitor(Opcodes.ASM9, writer) {
+            override fun visitMethod(access: Int, name: String, descriptor: String,
+                                     signature: String?, exceptions: Array<out String>?): MethodVisitor {
+                val method = super.visitMethod(access, name, descriptor, signature, exceptions)
+                if (name != "parse") return method
+
+                return object : MethodVisitor(Opcodes.ASM9, method) {
+                    override fun visitIntInsn(opcode: Int, operand: Int) {
+                        if (opcode == Opcodes.BIPUSH && operand == 25) {
+                            patched++
+                            super.visitIntInsn(opcode, 100)
+                        } else {
+                            super.visitIntInsn(opcode, operand)
+                        }
+                    }
+                }
+            }
+        }, 0)
+        check(patched == 2) { "Expected 2 version limits in JavaVersion.parse(), found $patched" }
+        Files.write(classFile, writer.toByteArray())
+    }
+}
+
 val extractPackagesFromKTCompiler by tasks.registering(Jar::class) {
     dependsOn(downloadKotlinCompilerPluginAndExtractSelectedJars)
     dependsOn(downloadKotlinxLibraries)
@@ -196,6 +243,7 @@ val extractPackagesFromKTCompiler by tasks.registering(Jar::class) {
     doLast {
         file("$libDir/kotlin-compiler.jar").delete()
         file("$libDir/kotlin-compiler-tmp.jar").renameTo(file("$libDir/kotlin-compiler.jar"))
+        raiseJavaVersionLimit(file("$libDir/kotlin-compiler.jar"))
     }
 }
 
