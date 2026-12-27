@@ -24,6 +24,7 @@ import org.jetbrains.kotlin.core.preferences.KotlinProperties
 import org.jetbrains.kotlin.core.model.KOTLIN_COMPILER_PATH
 import org.jetbrains.kotlin.core.model.KotlinEnvironment
 import org.jetbrains.kotlin.core.preferences.CompilerPlugin
+import org.jetbrains.kotlin.core.preferences.extraLanguageFeatures
 import org.jetbrains.kotlin.core.utils.DependencyResolverException
 import org.jetbrains.kotlin.core.utils.ProjectUtils
 import org.jetbrains.kotlin.incremental.makeIncrementally
@@ -114,6 +115,8 @@ object KotlinCompiler {
         }
 
         noStdlib = true
+        skipMetadataVersionCheck = true
+        skipPrereleaseCheck = true
         jvmTarget = kotlinProperties.jvmTarget.description
         intellijPluginRoot = KOTLIN_COMPILER_PATH
         languageVersion = kotlinProperties.languageVersion.versionString
@@ -173,6 +176,8 @@ object KotlinCompiler {
 
 
         add("-no-stdlib") // Because we add runtime into the classpath
+        add("-Xskip-metadata-version-check") // Libraries may be compiled with a newer Kotlin
+        add("-Xskip-prerelease-check")
 
         add("-jvm-target")
         add(kotlinProperties.jvmTarget.description)
@@ -182,6 +187,8 @@ object KotlinCompiler {
 
         add("-api-version")
         add(kotlinProperties.apiVersion.versionString)
+
+        kotlinProperties.extraLanguageFeatures.forEach { add("-XXLanguage:+${it.name}") }
 
         kotlinProperties.compilerPlugins.entries.forEach { plugin ->
             addAll(configurePlugin(plugin))

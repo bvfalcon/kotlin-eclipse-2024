@@ -46,9 +46,11 @@ abstract class BaseKotlinBuilderElement {
         clearProblemAnnotationsFromOpenEditorsExcept(emptyList())
         clearMarkersFromFiles(existingFiles)
 
+        // Java builder runs right after this one and has to see Kotlin classes, so don't wait for the analysis job
+        KotlinLightClassGeneration.updateLightClasses(javaProject.project, kotlinFiles)
+
         runCancellableAnalysisFor(javaProject) { analysisResult ->
             updateLineMarkers(analysisResult.bindingContext.diagnostics, existingFiles)
-            KotlinLightClassGeneration.updateLightClasses(javaProject.project, kotlinFiles)
         }
     }
 
