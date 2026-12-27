@@ -20,7 +20,6 @@ package org.jetbrains.kotlin.core.model
 
 import com.intellij.core.CoreJavaFileManager
 import com.intellij.openapi.Disposable
-import com.intellij.openapi.components.ServiceManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.psi.PsiElementFinder
@@ -63,7 +62,6 @@ import org.jetbrains.kotlin.descriptors.FunctionDescriptor
 import org.jetbrains.kotlin.descriptors.ModuleDescriptor
 import org.jetbrains.kotlin.extensions.AnnotationBasedExtension
 import org.jetbrains.kotlin.extensions.StorageComponentContainerContributor
-import org.jetbrains.kotlin.load.kotlin.MetadataFinderFactory
 import org.jetbrains.kotlin.load.kotlin.VirtualFileFinderFactory
 import org.jetbrains.kotlin.platform.TargetPlatform
 import org.jetbrains.kotlin.platform.jvm.JvmPlatform
@@ -132,11 +130,11 @@ class KotlinScriptEnvironment private constructor(
             ?.let { CliSamWithReceiverComponentContributor(it) }
             ?.also { StorageComponentContainerContributor.registerExtension(project, it) }
 
-        val index = JvmDependenciesIndexImpl(getRoots().toList())
+        val index = JvmDependenciesIndexImpl(getRoots().toList(), shouldOnlyFindFirstClass = true)
 
         val area = project.extensionArea
-        with(area.getExtensionPoint(PsiElementFinder.EP_NAME)) {
-            registerExtension(PsiElementFinderImpl(project, ServiceManager.getService(project, JavaFileManager::class.java)))
+        with(area.getExtensionPoint<PsiElementFinder>(PsiElementFinder.EP.name)) {
+            registerExtension(PsiElementFinderImpl(project))
         }
 
         index.indexedRoots.forEach {
@@ -146,15 +144,15 @@ class KotlinScriptEnvironment private constructor(
         val singleJavaFileRoots =
                 getRoots().filter { !it.file.isDirectory && it.file.extension == "java" }
 
-        val fileManager = ServiceManager.getService(project, CoreJavaFileManager::class.java)
+        val fileManager = project.getService(CoreJavaFileManager::class.java)
         (fileManager as KotlinCliJavaFileManagerImpl).initialize(
                 index,
                 emptyList(),
                 SingleJavaFileRootsIndex(singleJavaFileRoots),
-                configuration.getBoolean(JVMConfigurationKeys.USE_PSI_CLASS_FILES_READING))
+                configuration.getBoolean(JVMConfigurationKeys.USE_PSI_CLASS_FILES_READING),
+                null)
 
-        val finderFactory = CliVirtualFileFinderFactory(index, false)
-        project.registerService(MetadataFinderFactory::class.java, finderFactory)
+        val finderFactory = CliVirtualFileFinderFactory(index, false, null)
         project.registerService(VirtualFileFinderFactory::class.java, finderFactory)
 
         project.registerService(KotlinLightClassManager::class.java, KotlinLightClassManager(javaProject.project))
@@ -333,7 +331,7 @@ class KotlinEnvironment private constructor(val eclipseProject: IProject, dispos
     val buildingProperties: KotlinBuildingProperties
         get() = projectBuildingProperties.takeIf { it.globalsOverridden } ?: KotlinBuildingProperties.workspaceInstance
 
-    val index by lazy { JvmDependenciesIndexImpl(getRoots().toList()) }
+    val index by lazy { JvmDependenciesIndexImpl(getRoots().toList(), shouldOnlyFindFirstClass = true) }
 
     init {
         registerProjectDependenServices(javaProject)
@@ -347,7 +345,6 @@ class KotlinEnvironment private constructor(val eclipseProject: IProject, dispos
     private fun registerProjectDependenServices(javaProject: IJavaProject) {
         val finderFactory = EclipseVirtualFileFinderFactory(javaProject)
         project.registerService(VirtualFileFinderFactory::class.java, finderFactory)
-        project.registerService(MetadataFinderFactory::class.java, finderFactory)
         project.registerService(KotlinLightClassManager::class.java, KotlinLightClassManager(javaProject.project))
     }
 
@@ -364,12 +361,14 @@ class KotlinEnvironment private constructor(val eclipseProject: IProject, dispos
                 ?.let { URLClassLoader(arrayOf(it), this::class.java.classLoader) }
 
         val cliProcessor = jarLoader?.loadService<CommandLineProcessor>()
-        val registrar = jarLoader?.loadService<ComponentRegistrar>()
+        val registrar = jarLoader?.loadService<CompilerPluginRegistrar>()
 
         if (cliProcessor != null && registrar != null) {
             with(cliProcessor) {
                 val configuration = CompilerConfiguration().apply { applyOptionsFrom(parseOptions(it.args), pluginOptions) }
-                registrar.registerProjectComponents(project, configuration)
+                val extensions = CompilerPluginRegistrar.ExtensionStorage()
+                with(registrar) { extensions.registerExtensions(configuration) }
+                extensions.registerInProject(project)
             }
         }
     }

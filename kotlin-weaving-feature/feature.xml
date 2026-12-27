@@ -2,7 +2,7 @@
 <feature
       id="org.jetbrains.kotlin.weaving.feature"
       label="kotlin-weaving-feature"
-      version="1.8.10.qualifier"
+      version="2.3.21.qualifier"
       provider-name="JetBrains">
 
    <includes

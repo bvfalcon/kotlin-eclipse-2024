@@ -13,8 +13,8 @@ import com.intellij.psi.util.PsiTreeUtil
 import org.eclipse.jdt.core.IJavaProject
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.config.LanguageVersionSettings
-import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
 import org.jetbrains.kotlin.core.model.KotlinEnvironment
+import org.jetbrains.kotlin.core.preferences.defaultLanguageVersionSettings
 import org.jetbrains.kotlin.core.preferences.languageVersionSettings
 import org.jetbrains.kotlin.descriptors.annotations.KotlinTarget
 import org.jetbrains.kotlin.descriptors.annotations.KotlinTarget.*
@@ -376,7 +376,7 @@ object KeywordCompletion {
 
                     val tempLanguageVersionSettings =
                         javaPrj?.project?.let { KotlinEnvironment.getEnvironment(it).compilerProperties.languageVersionSettings }
-                            ?: LanguageVersionSettingsImpl.DEFAULT
+                            ?: defaultLanguageVersionSettings
 
                     return isPossibleParentTarget(keywordTokenType, parentTarget, tempLanguageVersionSettings)
                 }

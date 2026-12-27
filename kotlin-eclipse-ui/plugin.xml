@@ -844,6 +844,10 @@
    <extension
          point="org.jetbrains.kotlin.ui.editor.textHover">
       <hover
+            class="org.jetbrains.kotlin.ui.editors.hover.KotlinDebugTextHover"
+            name="Hover showing values of variables while debugging">
+      </hover>
+      <hover
             class="org.jetbrains.kotlin.ui.editors.hover.KotlinJavadocTextHover"
             name="Hover showing details of Kotlin element">
       </hover>

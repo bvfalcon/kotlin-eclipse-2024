@@ -45,7 +45,7 @@ class KotlinMavenProjectConfigurator : AbstractSourcesGenerationProjectConfigura
 
 
         // The language version of a project is the version of its Kotlin plugin, unless it's set explicitly
-        plugin.version?.let(::closestLanguageVersion)?.takeIf { it > LanguageVersion.LATEST_STABLE }?.let {
+        plugin.version?.let(::closestLanguageVersion)?.takeIf { it != compilerProperties.languageVersion }?.let {
             compilerProperties.languageVersion = it
             configurationChanged = true
         }
@@ -94,14 +94,14 @@ class KotlinMavenProjectConfigurator : AbstractSourcesGenerationProjectConfigura
         }
     }
 
-    /** Versions newer than the bundled compiler supports are replaced with the latest one it can work with. */
+    /** Versions which the bundled compiler doesn't support are replaced with the closest one it can work with. */
     private fun closestLanguageVersion(version: String): LanguageVersion? {
         val (major, minor) = version.split('.', '-').map { it.toIntOrNull() }.takeIf { it.size >= 2 } ?: return null
         if (major == null || minor == null) return null
 
-        // Language version 2.0 switches the compiler to K2, which the plugin doesn't support
-        return if (major > 1 || minor > 9) LanguageVersion.KOTLIN_1_9
-        else LanguageVersion.fromVersionString("$major.$minor")
+        return LanguageVersion.values()
+            .filter { it >= LanguageVersion.FIRST_SUPPORTED && it <= LanguageVersion.LATEST_STABLE }
+            .let { supported -> supported.lastOrNull { it.major < major || it.major == major && it.minor <= minor } ?: supported.first() }
     }
 
     private fun closestJvmTarget(target: String): JvmTarget {

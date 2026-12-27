@@ -22,6 +22,7 @@ import org.eclipse.jdt.ui.actions.IJavaEditorActionDefinitionIds
 import org.eclipse.jdt.ui.actions.SelectionDispatchAction
 import org.eclipse.jface.text.ITextSelection
 import org.jetbrains.kotlin.core.references.createReferences
+import org.jetbrains.kotlin.core.resolve.EclipseDescriptorUtils
 import org.jetbrains.kotlin.core.utils.getBindingContext
 import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
 import org.jetbrains.kotlin.descriptors.SourceElement
@@ -38,6 +39,7 @@ class KotlinOpenDeclarationAction(val editor: KotlinEditor) : SelectionDispatchA
             return createReferences(ktElement)
                 .asSequence()
                 .flatMap { it.getTargetDescriptors(context).asSequence() }
+                .map { EclipseDescriptorUtils.getDeclaredDescriptor(it) }
                 .mapNotNull { descriptor ->
                     val elementWithSource = getElementWithSource(descriptor, javaProject.project)
                     if (elementWithSource != null) NavigationData(elementWithSource, descriptor) else null

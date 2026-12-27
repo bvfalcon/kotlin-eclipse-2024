@@ -44,7 +44,8 @@ abstract class BaseKotlinBuilderElement {
         commitFiles(existingFiles)
 
         clearProblemAnnotationsFromOpenEditorsExcept(emptyList())
-        clearMarkersFromFiles(existingFiles)
+        val hasProjectCompiler = ProjectCompilerCheck.isUsedFor(javaProject.project)
+        if (!hasProjectCompiler) clearMarkersFromFiles(existingFiles)
 
         // Java builder runs right after this one and has to see Kotlin classes, so don't wait for the analysis job
         KotlinLightClassGeneration.updateLightClasses(javaProject.project, kotlinFiles)
@@ -52,6 +53,7 @@ abstract class BaseKotlinBuilderElement {
         runCancellableAnalysisFor(javaProject) { analysisResult ->
             updateLineMarkers(analysisResult.bindingContext.diagnostics, existingFiles)
         }
+        if (hasProjectCompiler) ProjectCompilerCheck.schedule(javaProject.project)
     }
 
     protected fun commitFiles(files: Collection<IFile>) {
@@ -77,6 +79,10 @@ abstract class BaseKotlinBuilderElement {
     }
 
     protected fun updateLineMarkers(diagnostics: Diagnostics, affectedFiles: List<IFile>) {
+        // Markers of a project with its own compiler are created by ProjectCompilerCheck
+        val project = affectedFiles.firstOrNull()?.project ?: return
+        if (ProjectCompilerCheck.isUsedFor(project)) return
+
         clearMarkersFromFiles(affectedFiles)
         addMarkersToProject(DiagnosticAnnotationUtil.INSTANCE.handleDiagnostics(diagnostics), affectedFiles)
     }
@@ -124,6 +130,7 @@ abstract class BaseKotlinBuilderElement {
                     (projectFiles - existingAffectedFiles.toSet()).toList()
             )
         }
+        if (ProjectCompilerCheck.isUsedFor(javaProject.project)) ProjectCompilerCheck.schedule(javaProject.project)
     }
 }
 

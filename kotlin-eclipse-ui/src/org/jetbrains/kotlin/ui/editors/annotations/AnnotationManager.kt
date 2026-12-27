@@ -32,6 +32,7 @@ import org.eclipse.ui.texteditor.MarkerUtilities
 import org.jetbrains.kotlin.core.builder.KotlinPsiManager
 import org.jetbrains.kotlin.core.log.KotlinLogger
 import org.jetbrains.kotlin.core.resolve.KotlinAnalyzer
+import org.jetbrains.kotlin.ui.builder.ProjectCompilerCheck
 import org.jetbrains.kotlin.ui.editors.KotlinEditor
 import org.jetbrains.kotlin.ui.editors.KotlinFileEditor
 import org.jetbrains.kotlin.ui.editors.KotlinReconcilingListener
@@ -48,6 +49,8 @@ object AnnotationManager {
     val IS_UNRESOLVED_REFERENCE = "isUnresolvedReference"
     @JvmField
     val MARKER_PROBLEM_TYPE = IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER
+    /** Marks problems which can't be found by the bundled compiler while the file is being edited. */
+    const val ONLY_PROJECT_COMPILER = "onlyProjectCompiler"
     val CAN_FIX_PROBLEM = "KotlinProblemCanBeFixed"
 
     fun updateAnnotations(editor: AbstractTextEditor, annotations: List<DiagnosticAnnotation>) {
@@ -69,8 +72,8 @@ object AnnotationManager {
         }
     }
 
-    fun addProblemMarker(annotation: DiagnosticAnnotation, file: IFile) =
-        with(file.createMarker(MARKER_PROBLEM_TYPE)) {
+    fun addProblemMarker(annotation: DiagnosticAnnotation, file: IFile): IMarker =
+        file.createMarker(MARKER_PROBLEM_TYPE).apply {
             setAttribute(IMarker.MESSAGE, annotation.text)
             setAttribute(IMarker.SEVERITY, annotation.markerSeverity)
             setAttribute(IMarker.CHAR_START, annotation.offset)
@@ -129,6 +132,7 @@ object AnnotationManager {
             return when (ann) {
                 is DiagnosticAnnotation -> true
                 is MarkerAnnotation -> MarkerUtilities.isMarkerType(ann.marker, IMarker.PROBLEM)
+                        && !ann.marker.getAttribute(ONLY_PROJECT_COMPILER, false)
                 else -> false
             }
         }
@@ -153,6 +157,7 @@ object KotlinLineAnnotationsReconciler : KotlinReconcilingListener {
             val annotations = DiagnosticAnnotationUtil.INSTANCE.handleDiagnostics(diagnostics)
 
             DiagnosticAnnotationUtil.INSTANCE.addParsingDiagnosticAnnotations(file, annotations)
+            annotations[file]?.let { all -> annotations[file] = ProjectCompilerCheck.filterAnnotations(file, all) }
             DiagnosticAnnotationUtil.INSTANCE.updateAnnotations(editor.javaEditor, annotations)
         }
     }

@@ -1,6 +1,5 @@
 package org.jetbrains.kotlin.ui
 
-import com.intellij.openapi.components.ServiceManager
 import org.eclipse.core.resources.*
 import org.eclipse.core.runtime.IStatus
 import org.eclipse.core.runtime.Status
@@ -8,8 +7,9 @@ import org.eclipse.core.runtime.jobs.Job
 import org.eclipse.ui.PlatformUI
 import org.jetbrains.kotlin.core.model.*
 import org.jetbrains.kotlin.core.utils.asFile
-import org.jetbrains.kotlin.scripting.resolve.ScriptContentLoader
 import org.jetbrains.kotlin.ui.editors.KotlinScriptEditor
+import java.io.File
+import kotlin.script.dependencies.ScriptContents
 import kotlin.script.experimental.dependencies.DependenciesResolver
 import kotlin.script.experimental.dependencies.ScriptDependencies
 
@@ -36,15 +36,16 @@ internal fun tryUpdateScriptClasspath(file: IFile) {
 
     val environment = getEnvironment(file) as? KotlinScriptEnvironment ?: return
 
-    val dependenciesProvider: DependenciesResolver? = ServiceManager.getService(environment.project, DependenciesResolver::class.java)
+    val dependenciesProvider: DependenciesResolver? = environment.project.getService(DependenciesResolver::class.java)
 
     runJob("Check script dependencies", Job.DECORATE, null, {
         var newDependencies: DependenciesResolver.ResolveResult? = null
         if(dependenciesProvider != null) {
-            val contents = ScriptContentLoader(environment.project).getScriptContents(
-                    environment.definition?.legacyDefinition!!,
-                    environment.getVirtualFile(file.location)!!
-            )
+            val contents = object : ScriptContents {
+                override val file: File = file.asFile
+                override val annotations: Iterable<Annotation> = emptyList()
+                override val text: CharSequence by lazy { this.file.readText() }
+            }
 
             val scriptEnvironment = EclipseScriptDefinitionProvider.getEnvironment(file.asFile).orEmpty()
             newDependencies = dependenciesProvider.resolve(contents, scriptEnvironment)

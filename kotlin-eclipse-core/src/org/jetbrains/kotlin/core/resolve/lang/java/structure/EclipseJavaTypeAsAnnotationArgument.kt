@@ -9,6 +9,6 @@ public class EclipseJavaTypeAsAnnotationArgument(binding: ITypeBinding, override
 	: EclipseJavaAnnotationArgument<ITypeBinding>(binding), JavaClassObjectAnnotationArgument {
 
 	override fun getReferencedType(): JavaType {
-		return EclipseJavaType(binding)
+		return EclipseJavaType.create(binding)
 	}
 }

@@ -33,8 +33,6 @@ import org.eclipse.core.runtime.Path
 import org.eclipse.core.runtime.Status
 import org.eclipse.jdt.internal.compiler.util.Util
 import org.jetbrains.kotlin.core.asJava.KotlinLightClassGeneration
-import org.jetbrains.kotlin.core.model.KotlinAnalysisProjectCache
-import org.jetbrains.kotlin.core.resolve.KotlinAnalyzer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -49,28 +47,25 @@ public class KotlinFileStore(file: File) : LocalFile(file) {
             throw CoreException(Status.CANCEL_STATUS)
         }
         
-        val lightClass = KotlinLightClassManager.getInstance(project).getCachedLightClass(file)
-        if (lightClass != null) {
-            return ByteArrayInputStream(lightClass)
-        }
+        // The environment is replaced when settings of the project change, and then classes are to be generated anew
+        repeat(2) {
+            val lightClassManager = KotlinLightClassManager.getInstance(project)
+            lightClassManager.getCachedLightClass(file)?.let { return ByteArrayInputStream(it) }
 
-        val jetFiles = KotlinLightClassManager.getInstance(project).getSourceFiles(file)
-        if (jetFiles.isNotEmpty()) {
-            val analysisResult = KotlinAnalyzer.analyzeFiles(jetFiles).analysisResult
+            val jetFiles = lightClassManager.getSourceFiles(file)
+            if (jetFiles.isEmpty()) throw CoreException(Status.CANCEL_STATUS)
 
-            val requestedClassName = Path(file.getAbsolutePath()).lastSegment()
-            val state = KotlinLightClassGeneration.buildLightClasses(analysisResult, project, jetFiles, requestedClassName)
-            val generatedClass = state.factory.asList().find {
-                val generatedClassName = Path(it.relativePath).lastSegment()
-                requestedClassName == generatedClassName
+            val generatedClasses = try {
+                KotlinLightClassGeneration.buildLightClasses(project, jetFiles)
+            } catch (e: Exception) {
+                if (jetFiles.first().project.isDisposed) return@repeat
+                throw e
             }
+            if (jetFiles.first().project.isDisposed) return@repeat
 
-            if (generatedClass != null) {
-                val byteArray = generatedClass.asByteArray()
-                
-                KotlinLightClassManager.getInstance(project).cacheLightClass(file, byteArray)
-                return ByteArrayInputStream(byteArray)
-            }
+            lightClassManager.cacheLightClasses(file.parentFile, generatedClasses, jetFiles)
+            generatedClasses[file.name]?.let { return ByteArrayInputStream(it) }
+            throw CoreException(Status.CANCEL_STATUS)
         }
 
         throw CoreException(Status.CANCEL_STATUS)

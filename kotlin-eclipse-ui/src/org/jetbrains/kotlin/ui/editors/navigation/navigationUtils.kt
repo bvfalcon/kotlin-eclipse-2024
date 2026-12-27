@@ -244,7 +244,7 @@ private fun tryToFindExternalClassInStdlib(
     val content = String(source)
     val ktFile = createKtFile(content, KtPsiFactory(fromElement), "dummy.kt")
     
-    return openKotlinEditorForExternalFile(content, name, pckg, ktFile)
+    return openKotlinEditorForExternalFile(content, name, pckg, ktFile, javaProject)
 }
 
 fun getSourceFileForElement(element: KtElement, descriptor: DeclarationDescriptor): KtFile? {
@@ -335,7 +335,8 @@ private fun findEditorPart(
                 elementFile.text,
                 elementFile.name,
                 getFqNameInsideArchive(directory.toString()),
-                elementFile as KtFile)
+                elementFile as KtFile,
+                javaProject)
     }
     
     return null
@@ -352,9 +353,10 @@ private fun openKotlinEditorForExternalFile(
         sourceText: String,
         sourceName: String,
         packageFqName: String,
-        ktFile: KtFile): IEditorPart? {
+        ktFile: KtFile,
+        javaProject: IJavaProject): IEditorPart? {
     val storage = StringStorage(sourceText, sourceName, packageFqName)
-    val input = KotlinExternalEditorInput(ktFile, storage)
+    val input = KotlinExternalEditorInput(ktFile, javaProject, storage)
     return openEditorForExternalFile(input, KotlinExternalReadOnlyEditor.EDITOR_ID)
 }
 
