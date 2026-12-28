@@ -17,10 +17,6 @@
 package org.jetbrains.kotlin.core.utils
 
 import com.intellij.psi.PsiClass
-import org.jetbrains.kotlin.config.ApiVersion
-import org.jetbrains.kotlin.config.LanguageFeature.DefaultImportOfPackageKotlinComparisons
-import org.jetbrains.kotlin.config.LanguageVersion
-import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
 import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
 import org.jetbrains.kotlin.idea.util.ImportDescriptorResult
 import org.jetbrains.kotlin.idea.util.ImportInsertHelper
@@ -47,11 +43,7 @@ class KotlinImportInserterHelper : ImportInsertHelper() {
     }
 
     override fun isImportedWithDefault(importPath: ImportPath, contextFile: KtFile): Boolean {
-        val defaultImports = JvmPlatformAnalyzerServices.getDefaultImports(
-            if (LanguageVersionSettingsImpl.DEFAULT.supportsFeature(DefaultImportOfPackageKotlinComparisons)) LanguageVersionSettingsImpl.DEFAULT
-            else LanguageVersionSettingsImpl(LanguageVersion.KOTLIN_1_0, ApiVersion.KOTLIN_1_0),
-            true
-        )
+        val defaultImports = JvmPlatformAnalyzerServices.defaultImportsProvider.getDefaultImports(includeLowPriorityImports = true)
         return importPath.isImported(defaultImports)
     }
 

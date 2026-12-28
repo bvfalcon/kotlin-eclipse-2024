@@ -16,7 +16,6 @@
 
 package org.jetbrains.kotlin.core.resolve;
 
-import com.intellij.openapi.components.ServiceManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.SystemInfo;
 import com.intellij.openapi.util.text.StringUtil;
@@ -25,9 +24,9 @@ import com.intellij.openapi.vfs.VirtualFileManager;
 import com.intellij.psi.PsiDirectory;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
-import com.intellij.util.Function;
 import com.intellij.util.containers.ContainerUtil;
 import com.intellij.util.io.URLUtil;
+import kotlin.Unit;
 import kotlin.collections.CollectionsKt;
 import org.eclipse.core.resources.IProject;
 import org.jetbrains.annotations.NotNull;
@@ -36,15 +35,17 @@ import org.jetbrains.kotlin.analyzer.common.CommonPlatformAnalyzerServices;
 import org.jetbrains.kotlin.builtins.DefaultBuiltIns;
 import org.jetbrains.kotlin.builtins.KotlinBuiltIns;
 import org.jetbrains.kotlin.builtins.StandardNames;
-import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl;
+import org.jetbrains.kotlin.core.preferences.KotlinPropertiesExtensionsKt;
 import org.jetbrains.kotlin.container.DslKt;
 import org.jetbrains.kotlin.container.StorageComponentContainer;
 import org.jetbrains.kotlin.context.ContextKt;
 import org.jetbrains.kotlin.context.MutableModuleContext;
+import org.jetbrains.kotlin.core.log.KotlinLogger;
 import org.jetbrains.kotlin.core.model.KotlinEnvironment;
 import org.jetbrains.kotlin.core.utils.ProjectUtils;
 import org.jetbrains.kotlin.descriptors.*;
 import org.jetbrains.kotlin.frontend.di.InjectionKt;
+import org.jetbrains.kotlin.lexer.KtTokens;
 import org.jetbrains.kotlin.name.ClassId;
 import org.jetbrains.kotlin.name.Name;
 import org.jetbrains.kotlin.platform.CommonPlatforms;
@@ -64,7 +65,20 @@ import java.net.URL;
 import java.util.*;
 
 public class BuiltInsReferenceResolver {
-    private static final String RUNTIME_SRC_DIR = "jar:file:"+ ProjectUtils.buildLibPath("kotlin-stdlib-sources")+ "!/kotlin";
+    private static final String RUNTIME_SRC_ROOT = "jar:file:"+ ProjectUtils.buildLibPath("kotlin-stdlib-sources")+ "!/";
+
+    // Most of the built-ins have an "expect" declaration in the common sources and an "actual" one in the JVM sources
+    private static final String JVM_SRC_DIR = RUNTIME_SRC_ROOT + "jvmMain/kotlin";
+    private static final String COMMON_SRC_DIR = RUNTIME_SRC_ROOT + "commonMain/kotlin";
+
+    // Modifiers in the sources can differ from the compiled declarations, for example "actual" exists only in the sources
+    private static final DescriptorRenderer SIGNATURE_RENDERER = DescriptorRenderer.Companion.withOptions(options -> {
+        options.setModifiers(Collections.emptySet());
+        options.setIncludeAdditionalModifiers(false);
+        options.setWithDefinedIn(false);
+        options.setDefaultParameterValueRenderer(null);
+        return Unit.INSTANCE;
+    });
 
     private volatile ModuleDescriptor moduleDescriptor;
     private volatile PackageFragmentDescriptor builtinsPackageFragment = null;
@@ -78,18 +92,14 @@ public class BuiltInsReferenceResolver {
     @NotNull
     public static BuiltInsReferenceResolver getInstance(@NotNull IProject eclipseProject) {
         Project ideaProject = KotlinEnvironment.Companion.getEnvironment(eclipseProject).getProject();
-        return ServiceManager.getService(ideaProject, BuiltInsReferenceResolver.class);
+        return ideaProject.getService(BuiltInsReferenceResolver.class);
     }
 
     private void initialize() {
-        if (!areSourcesExist()) {
+        Set<KtFile> jetBuiltInsFiles = getBuiltInSourceFiles();
+        if (jetBuiltInsFiles.isEmpty()) {
             return;
         }
-        
-        Set<KtFile> jetBuiltInsFiles = getBuiltInSourceFiles();
-        
-        //if the sources are present, then the value cannot be null
-        assert (jetBuiltInsFiles != null);
 
         Map<ModuleCapability<?>, Object> tempCapabilities = Collections.emptyMap();
         MutableModuleContext newModuleContext = ContextKt.ContextForNewModule(
@@ -102,11 +112,11 @@ public class BuiltInsReferenceResolver {
         StorageComponentContainer container = InjectionKt.createContainerForLazyResolve(
                 newModuleContext,
                 new FileBasedDeclarationProviderFactory(newModuleContext.getStorageManager(), jetBuiltInsFiles),
-                new BindingTraceContext(),
+                new BindingTraceContext(myProject),
                 CommonPlatforms.INSTANCE.getDefaultCommonPlatform(),
                 CommonPlatformAnalyzerServices.INSTANCE,
                 CompilerEnvironment.INSTANCE,
-                LanguageVersionSettingsImpl.DEFAULT);
+                KotlinPropertiesExtensionsKt.getDefaultLanguageVersionSettings());
         
         ResolveSession resolveSession = DslKt.getService(container, ResolveSession.class);
         
@@ -120,41 +130,46 @@ public class BuiltInsReferenceResolver {
         builtinsPackageFragment = CollectionsKt.single(fragments);
     }
 
-    @Nullable
+    @NotNull
     private Set<KtFile> getBuiltInSourceFiles() {
-        URL url;
-        try {
-            url = new URL(RUNTIME_SRC_DIR);
-        } catch (MalformedURLException e) {
-            return null;
-        }
-        VirtualFile vf = getSourceVirtualFile();
-        assert vf != null : "Virtual file not found by URL: " + url;
-        
-        PsiDirectory psiDirectory = PsiManager.getInstance(myProject).findDirectory(vf);
-        assert psiDirectory != null : "No PsiDirectory for " + vf;
-        return new HashSet<KtFile>(ContainerUtil.mapNotNull(psiDirectory.getFiles(), new Function<PsiFile, KtFile>() {
-            @Override
-            public KtFile fun(PsiFile file) {
-                return file instanceof KtFile ? (KtFile) file : null;
+        Map<String, KtFile> files = getKotlinFiles(JVM_SRC_DIR);
+        // Some of the built-ins, for example Function, exist only in the common sources
+        getKotlinFiles(COMMON_SRC_DIR).forEach((name, file) -> {
+            if (!files.containsKey(name) && !hasExpectDeclarations(file)) {
+                files.put(name, file);
             }
-        }));
+        });
+        return new HashSet<KtFile>(files.values());
     }
-    
+
+    private static boolean hasExpectDeclarations(@NotNull KtFile file) {
+        return ContainerUtil.exists(file.getDeclarations(), declaration -> declaration.hasModifier(KtTokens.EXPECT_KEYWORD));
+    }
+
+    @NotNull
+    private Map<String, KtFile> getKotlinFiles(@NotNull String directoryUrl) {
+        Map<String, KtFile> result = new HashMap<String, KtFile>();
+        VirtualFile directory = getSourceVirtualFile(directoryUrl);
+        PsiDirectory psiDirectory = directory != null ? PsiManager.getInstance(myProject).findDirectory(directory) : null;
+        if (psiDirectory == null) {
+            KotlinLogger.logWarning("Sources of built-in classes are not found: " + directoryUrl);
+            return result;
+        }
+        for (PsiFile file : psiDirectory.getFiles()) {
+            if (file instanceof KtFile) {
+                result.put(file.getName(), (KtFile) file);
+            }
+        }
+        return result;
+    }
+
     @Nullable
-    private VirtualFile getSourceVirtualFile() {
-        URL runtimeUrl;
+    private VirtualFile getSourceVirtualFile(@NotNull String url) {
         try {
-            runtimeUrl = new URL(RUNTIME_SRC_DIR);
-            String fromUrl = convertPathFromURL(runtimeUrl);
-            return VirtualFileManager.getInstance().findFileByUrl(fromUrl);
+            return VirtualFileManager.getInstance().findFileByUrl(convertPathFromURL(new URL(url)));
         } catch (MalformedURLException e) {
             return null;
         }
-    }
-    
-    private boolean areSourcesExist() {
-        return getSourceVirtualFile() != null;
     }
 
     //the method is a copy of com.intellij.openapi.vfs.VfsUtilCore.convertFromUrl(URL)
@@ -194,7 +209,7 @@ public class BuiltInsReferenceResolver {
         MemberScope memberScope = getMemberScope(containingDeclaration);
         if (memberScope == null) return null;
 
-        String renderedOriginal = DescriptorRenderer.FQ_NAMES_IN_TYPES.render(originalDescriptor);
+        String renderedOriginal = SIGNATURE_RENDERER.render(originalDescriptor);
         Collection<? extends DeclarationDescriptor> descriptors;
         if (originalDescriptor instanceof ConstructorDescriptor && containingDeclaration instanceof ClassDescriptor) {
             descriptors = ((ClassDescriptor) containingDeclaration).getConstructors();
@@ -203,7 +218,7 @@ public class BuiltInsReferenceResolver {
             descriptors = memberScope.getContributedDescriptors(DescriptorKindFilter.ALL, MemberScope.Companion.getALL_NAME_FILTER());
         }
         for (DeclarationDescriptor member : descriptors) {
-            if (renderedOriginal.equals(DescriptorRenderer.FQ_NAMES_IN_TYPES.render(member))) {
+            if (renderedOriginal.equals(SIGNATURE_RENDERER.render(member))) {
                 return member;
             }
         }

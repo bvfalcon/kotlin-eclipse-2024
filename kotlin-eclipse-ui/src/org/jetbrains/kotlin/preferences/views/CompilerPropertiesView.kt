@@ -90,13 +90,13 @@ class CompilerPropertiesView(
             }
             label("Language version: ")
             singleOptionPreference(::languageVersionProxy,
-                    allowedValues = enumValues<LanguageVersion>().asList(),
+                    allowedValues = enumValues<LanguageVersion>().filterNot { it.isUnsupported },
                     nameProvider = LanguageVersion::description) {
                 layout(horizontalGrab = true)
             }
             label("API version: ")
             singleOptionPreference(::apiVersionProxy,
-                    allowedValues = enumValues<LanguageVersion>().map { ApiVersion.createByLanguageVersion(it) },
+                    allowedValues = enumValues<LanguageVersion>().filterNot { it.isUnsupported }.map { ApiVersion.createByLanguageVersion(it) },
                     nameProvider = ApiVersion::description) {
                 layout(horizontalGrab = true)
             }

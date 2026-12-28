@@ -130,11 +130,12 @@ class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlIn
                 val builder = StringBuilder()
                 HTMLPrinter.insertPageProlog(builder, 0, fgRGB, bgRGB, javadocStyleSheet)
                 builder.append(wrappedHeader(header))
-                val content: String? = descriptor.findKDoc()?.contentTag?.getContent()
-                        ?: getSourceFileForElement(element, descriptor)?.findDeclarationForDescriptor(descriptor)?.docComment?.getDefaultSection()?.getContent()
-                    ?: element.getJavadocIfAvailable()
+                val content: String? = descriptor.findKDoc()?.let { KDocHtmlRenderer.render(it.contentTag, it.sections) }
+                    ?: getSourceFileForElement(element, descriptor)?.findDeclarationForDescriptor(descriptor)?.docComment
+                        ?.let { KDocHtmlRenderer.render(it.getDefaultSection(), it.getAllSections()) }
+                    ?: element.getJavadocIfAvailable()?.let { "<p>$it</p>" }
                 content?.let {
-                    builder.append("<body><br><p>$it</p></body>")
+                    builder.append("<body><br>$it</body>")
                 }
                 HTMLPrinter.addPageEpilog(builder)
                 builder.toString()

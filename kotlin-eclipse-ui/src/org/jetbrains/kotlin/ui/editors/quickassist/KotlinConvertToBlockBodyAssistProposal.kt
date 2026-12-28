@@ -137,7 +137,7 @@ class KotlinConvertToBlockBodyAssistProposal(editor: KotlinEditor) : KotlinQuick
                 generateBody(!KotlinBuiltIns.isUnit(returnType) && !KotlinBuiltIns.isNothing(returnType))
             }
 
-            is KtPropertyAccessor -> generateBody(declaration.isGetter())
+            is KtPropertyAccessor -> generateBody(declaration.isGetter)
 
             else -> throw RuntimeException("Unknown declaration type: $declaration")
         }

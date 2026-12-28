@@ -17,15 +17,12 @@
 package org.jetbrains.kotlin.core.resolve
 
 import com.intellij.openapi.vfs.VirtualFile
-import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
 import org.jetbrains.kotlin.core.log.KotlinLogger
 import org.jetbrains.kotlin.core.model.KotlinCommonEnvironment
-import org.jetbrains.kotlin.core.preferences.defaultAnalysisFlags
 import org.jetbrains.kotlin.load.kotlin.PackagePartProvider
 import org.jetbrains.kotlin.metadata.jvm.deserialization.ModuleMapping
 import org.jetbrains.kotlin.metadata.jvm.deserialization.PackageParts
 import org.jetbrains.kotlin.name.ClassId
-import org.jetbrains.kotlin.resolve.CompilerDeserializationConfiguration
 import org.jetbrains.kotlin.serialization.deserialization.ClassData
 import org.jetbrains.kotlin.utils.SmartList
 import java.io.EOFException
@@ -42,12 +39,6 @@ public class KotlinPackagePartProvider(private val environment: KotlinCommonEnvi
     }
 
     private val loadedModules: MutableList<ModuleMappingInfo> = SmartList()
-
-    private val deserializationConfiguration = CompilerDeserializationConfiguration(
-            LanguageVersionSettingsImpl(
-                    LanguageVersionSettingsImpl.DEFAULT.languageVersion,
-                    LanguageVersionSettingsImpl.DEFAULT.apiVersion,
-                    defaultAnalysisFlags))
 
     override fun getAnnotationsOnBinaryModule(moduleName: String): List<ClassId> =
             loadedModules.mapNotNull { (_, mapping, name) ->
@@ -74,8 +65,12 @@ public class KotlinPackagePartProvider(private val environment: KotlinCommonEnvi
         return result.toList()
     }
 
+    override fun computePackageSetWithNonClassDeclarations(): Set<String>? = null
+
     override fun getAllOptionalAnnotationClasses(): List<ClassData> =
             emptyList()
+
+    override fun mayHaveOptionalAnnotationClasses(): Boolean = false
 
     fun findMetadataPackageParts(packageFqName: String): List<String> =
             getPackageParts(packageFqName).values.flatMap(PackageParts::metadataParts).distinct()
@@ -115,8 +110,8 @@ public class KotlinPackagePartProvider(private val environment: KotlinCommonEnvi
                     ModuleMapping.loadModuleMapping(
                             moduleFile.contentsToByteArray(),
                             moduleFile.toString(),
-                            deserializationConfiguration.skipMetadataVersionCheck,
-                            deserializationConfiguration.isJvmPackageNameSupported
+                            true, // skipMetadataVersionCheck: libraries may be compiled with a newer Kotlin
+                            true // isJvmPackageNameSupported
                     ) {
                         KotlinLogger.logWarning("Incompatible version for '$moduleFile': $it")
                     }

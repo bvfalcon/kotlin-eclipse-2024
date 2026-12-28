@@ -3,6 +3,7 @@
 <plugin>
    <extension-point id="org.jetbrains.kotlin.core.predefinedKotlinCodeStyle" name="Predefined Kotlin Code Style" schema="schema/org.jetbrains.kotlin.core.predefinedKotlinCodeStyle.exsd"/>
    <extension-point id="org.jetbrains.kotlin.core.scriptTemplateContribution" name="Kotlin Script Teplate Contribution" schema="schema/org.jetbrains.kotlin.core.scriptTemplateContribution.exsd"/>
+   <extension-point id="org.jetbrains.kotlin.core.projectCompiler" name="Kotlin Project Compiler" schema="schema/org.jetbrains.kotlin.core.projectCompiler.exsd"/>
    <extension
          id="org.jetbrains.kotlin.core.kotlinNature"
          name="KotlinNature"

@@ -377,13 +377,19 @@ public class MultiMap<K, V> implements Serializable {
     };
   }
 
+  /** Used by the compiler */
+  @NotNull
+  public final Map<K, Collection<V>> toHashMap() {
+    return new HashMap<K, Collection<V>>(myMap);
+  }
+
   @NotNull
   public static <K, V> MultiMap<K, V> createWeakKey() {
     return new MultiMap<K, V>() {
       @NotNull
       @Override
       protected Map<K, Collection<V>> createMap() {
-        return ContainerUtil.createWeakMap();
+        return new java.util.WeakHashMap<K, Collection<V>>();
       }
     };
   }

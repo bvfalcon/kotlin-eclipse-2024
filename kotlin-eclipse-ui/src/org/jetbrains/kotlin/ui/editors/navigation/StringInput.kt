@@ -17,6 +17,7 @@
 package org.jetbrains.kotlin.ui.editors.navigation
 
 import org.eclipse.core.resources.IStorage
+import org.eclipse.jdt.core.IJavaProject
 import org.eclipse.jface.resource.ImageDescriptor
 import org.eclipse.ui.IPersistableElement
 import org.eclipse.ui.IStorageEditorInput
@@ -49,4 +50,5 @@ open class StringInput internal constructor(private val storage: StringStorage) 
     override fun hashCode(): Int = storage.hashCode()
 }
 
-class KotlinExternalEditorInput(val ktFile: KtFile, storage: StringStorage) : StringInput(storage)
+// javaProject is the project the file was opened from: references in the file are resolved against it
+class KotlinExternalEditorInput(val ktFile: KtFile, val javaProject: IJavaProject, storage: StringStorage) : StringInput(storage)

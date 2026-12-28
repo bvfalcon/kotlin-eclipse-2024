@@ -46,14 +46,25 @@ object KotlinAnalysisProjectCache : IResourceChangeListener {
     fun getAnalysisResult(javaProject: IJavaProject): AnalysisResult {
         val project = javaProject.project
         return synchronized(project) {
-            val analysisResult = cachedAnalysisResults.get(project) ?: run {
-                EclipseAnalyzerFacadeForJVM.analyzeSources(
-                        KotlinEnvironment.getEnvironment(project),
-                        ProjectUtils.getSourceFiles(javaProject.project)).analysisResult
-            }
+            val analysisResult = cachedAnalysisResults.get(project) ?: analyze(project)
 
             cachedAnalysisResults.putIfAbsent(project, analysisResult) ?: analysisResult
         }
+    }
+
+    private fun analyze(project: IProject): AnalysisResult {
+        val environment = KotlinEnvironment.getEnvironment(project)
+        val result = try {
+            EclipseAnalyzerFacadeForJVM.analyzeSources(environment, ProjectUtils.getSourceFiles(project)).analysisResult
+        } catch (e: RuntimeException) {
+            if (!environment.project.isDisposed) throw e
+            null
+        }
+
+        // The environment is replaced when settings of the project change, so files of the old one are not valid anymore
+        return result?.takeUnless { environment.project.isDisposed } ?: EclipseAnalyzerFacadeForJVM.analyzeSources(
+                KotlinEnvironment.getEnvironment(project),
+                ProjectUtils.getSourceFiles(project)).analysisResult
     }
 
     @Synchronized

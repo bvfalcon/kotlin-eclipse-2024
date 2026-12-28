@@ -34,17 +34,20 @@ import org.jetbrains.kotlin.core.model.KOTLIN_COMPILER_PATH
 import org.jetbrains.kotlin.core.model.KotlinScriptEnvironment
 import org.jetbrains.kotlin.core.utils.ProjectUtils
 import org.jetbrains.kotlin.core.utils.asFile
+import org.jetbrains.kotlin.scripting.definitions.ScriptDefinition
 import java.io.File
 import kotlin.script.experimental.api.ScriptCompilationConfiguration
 import kotlin.script.experimental.api.baseClass
 
 class KotlinScriptLaunchConfigurationDelegate : AbstractJavaLaunchConfigurationDelegate() {
     companion object {
-        private val ideDepenedneciesPath = ProjectUtils.buildLibPath("ide-dependencies")
+        private val compilerDependencies = listOf(
+            "ide-dependencies", "kotlin-stdlib", "kotlin-reflect", "kotlin-script-runtime", "kotlinx-coroutines-core", "annotations-13.0"
+        ).map(ProjectUtils::buildLibPath)
         private val compilerMainClass = K2JVMCompiler::class.java.name
 
         private val classpathForCompiler =
-            listOf(KOTLIN_COMPILER_PATH, ideDepenedneciesPath)
+            (listOf(KOTLIN_COMPILER_PATH) + compilerDependencies)
                 .map { File(it).absolutePath }
                 .toTypedArray()
     }
@@ -125,9 +128,11 @@ class KotlinScriptLaunchConfigurationDelegate : AbstractJavaLaunchConfigurationD
         arrayListOf<String>().apply {
             val environment = KotlinScriptEnvironment.getEnvironment(scriptFile)
 
-            val classpathEntries = environment.dependencies?.classpath?.toList().orEmpty()
+            val scriptEnvironment = EclipseScriptDefinitionProvider.getEnvironment(scriptFile.asFile)
 
             val pathSeparator = System.getProperty("path.separator")
+            val classpathEntries = environment.dependencies?.classpath?.map { it.path }.orEmpty() +
+                    (scriptEnvironment?.get("eclipseProjectClasspath") as? String)?.split(":").orEmpty()
 
             add("-kotlin-home")
             add(ProjectUtils.ktHome)
@@ -138,6 +143,8 @@ class KotlinScriptLaunchConfigurationDelegate : AbstractJavaLaunchConfigurationD
             add(scriptFile.location.toOSString())
 
             environment.definition
+                // The compiler doesn't accept templates without @KotlinScript
+                ?.takeIf { it is ScriptDefinition.FromTemplate }
                 ?.compilationConfiguration
                 ?.get(ScriptCompilationConfiguration.baseClass)
                 ?.typeName
@@ -146,7 +153,7 @@ class KotlinScriptLaunchConfigurationDelegate : AbstractJavaLaunchConfigurationD
                     add(it)
                 }
 
-            val formattedEnvironment = EclipseScriptDefinitionProvider.getEnvironment(scriptFile.asFile)
+            val formattedEnvironment = scriptEnvironment
                 ?.entries
                 ?.joinToString(separator = ",") { (k, v) -> "$k=$v" }
             if (formattedEnvironment != null) {

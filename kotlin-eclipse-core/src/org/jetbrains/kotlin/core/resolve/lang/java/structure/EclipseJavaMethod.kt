@@ -19,6 +19,7 @@ package org.jetbrains.kotlin.core.resolve.lang.java.structure
 import org.jetbrains.kotlin.core.resolve.lang.java.structure.EclipseJavaElementFactory.typeParameters
 
 import org.eclipse.jdt.core.dom.IMethodBinding
+import org.eclipse.jdt.core.dom.Modifier
 import org.jetbrains.kotlin.load.java.structure.JavaAnnotationArgument
 import org.jetbrains.kotlin.load.java.structure.JavaClass
 import org.jetbrains.kotlin.load.java.structure.JavaMethod
@@ -44,6 +45,9 @@ class EclipseJavaMethod(method: IMethodBinding) : EclipseJavaMember<IMethodBindi
 
     override val returnType: JavaType
         get() = EclipseJavaType.create(binding.returnType)
+
+    override val isNative: Boolean
+        get() = Modifier.isNative(binding.modifiers)
 
     override val containingClass: JavaClass
         get() = EclipseJavaClass(binding.declaringClass)

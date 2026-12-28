@@ -26,7 +26,8 @@ public class LightClassBuilderFactory implements ClassBuilderFactory {
     @Override
     @NotNull
     public ClassBuilderMode getClassBuilderMode() {
-        return ClassBuilderMode.LIGHT_CLASSES;
+        // Declarations without bodies
+        return ClassBuilderMode.KAPT3;
     }
 
     @Override
@@ -72,9 +73,5 @@ public class LightClassBuilderFactory implements ClassBuilderFactory {
     public byte[] asBytes(ClassBuilder builder) {
         ClassWriter visitor = (ClassWriter) builder.getVisitor();
         return visitor.toByteArray();
-    }
-
-    @Override
-    public void close() {
     }
 }

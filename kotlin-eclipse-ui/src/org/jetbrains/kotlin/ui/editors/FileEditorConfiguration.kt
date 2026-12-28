@@ -18,8 +18,10 @@ package org.jetbrains.kotlin.ui.editors
 
 import org.eclipse.jdt.ui.PreferenceConstants
 import org.eclipse.jdt.ui.text.IColorManager
+import org.eclipse.jdt.ui.text.IJavaPartitions
 import org.eclipse.jface.preference.IPreferenceStore
 import org.eclipse.jface.preference.PreferenceConverter
+import org.eclipse.jface.text.IAutoEditStrategy
 import org.eclipse.jface.text.IDocument
 import org.eclipse.jface.text.contentassist.ContentAssistant
 import org.eclipse.jface.text.contentassist.IContentAssistant
@@ -47,8 +49,12 @@ class FileEditorConfiguration(colorManager: IColorManager,
         return MonoReconciler(reconcilingStrategy, false)
     }
 
-    override fun getAutoEditStrategies(sourceViewer: ISourceViewer, contentType: String) =
-            arrayOf(KotlinAutoIndentStrategy(fileEditor))
+    override fun getAutoEditStrategies(sourceViewer: ISourceViewer, contentType: String): Array<IAutoEditStrategy> =
+            when (contentType) {
+                IDocument.DEFAULT_CONTENT_TYPE, IJavaPartitions.JAVA_DOC, IJavaPartitions.JAVA_MULTI_LINE_COMMENT ->
+                    arrayOf(KDocAutoEditStrategy(fileEditor), KotlinAutoIndentStrategy(fileEditor))
+                else -> arrayOf(KotlinAutoIndentStrategy(fileEditor))
+            }
 
     override fun getContentAssistant(sourceViewer: ISourceViewer): IContentAssistant = ContentAssistant(true).apply {
         KotlinCompletionProcessor.createKotlinCompletionProcessors(fileEditor, this).forEach {

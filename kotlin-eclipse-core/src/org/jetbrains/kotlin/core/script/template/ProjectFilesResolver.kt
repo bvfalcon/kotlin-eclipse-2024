@@ -5,7 +5,6 @@ import kotlin.script.dependencies.Environment
 import kotlin.script.dependencies.ScriptContents
 import kotlin.script.experimental.dependencies.DependenciesResolver
 import kotlin.script.experimental.dependencies.ScriptDependencies
-import kotlin.script.experimental.dependencies.asSuccess
 
 class ProjectFilesResolver : DependenciesResolver {
     override fun resolve(scriptContents: ScriptContents, environment: Environment): DependenciesResolver.ResolveResult {
@@ -14,6 +13,6 @@ class ProjectFilesResolver : DependenciesResolver {
             ?.map { File(it) }
             .orEmpty()
 
-        return ScriptDependencies(classpath = classpath).asSuccess()
+        return DependenciesResolver.ResolveResult.Success(ScriptDependencies(classpath = classpath))
     }
 }
