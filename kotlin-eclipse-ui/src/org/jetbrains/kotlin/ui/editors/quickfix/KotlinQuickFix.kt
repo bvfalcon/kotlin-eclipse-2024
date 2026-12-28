@@ -104,6 +104,9 @@ private fun initializeQuickFixes(): List<KotlinQuickFix> {
     return listOf(
         KotlinAutoImportQuickFix,
 
+        // Goes before making the class abstract, as in the Java editor
+        KotlinImplementMembersQuickFix,
+
         OVERRIDING_FINAL_MEMBER.createMakeDeclarationOpenFix(),
 
         MUST_BE_INITIALIZED_OR_BE_ABSTRACT.createAddModifierFix(ABSTRACT_KEYWORD),
