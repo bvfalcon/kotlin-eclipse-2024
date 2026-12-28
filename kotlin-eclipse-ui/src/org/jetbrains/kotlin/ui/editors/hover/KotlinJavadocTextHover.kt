@@ -21,18 +21,12 @@ import org.eclipse.jdt.internal.ui.JavaPluginImages
 import org.eclipse.jdt.internal.ui.text.java.hover.JavadocHover
 import org.eclipse.jdt.internal.ui.text.java.hover.JavadocHover.loadStyleSheet
 import org.eclipse.jdt.internal.ui.text.javadoc.JavadocContentAccess2
-import org.eclipse.jface.action.ToolBarManager
-import org.eclipse.jface.internal.text.html.BrowserInformationControl
 import org.eclipse.jface.internal.text.html.BrowserInformationControlInput
 import org.eclipse.jface.internal.text.html.HTMLPrinter
 import org.eclipse.jface.resource.ColorRegistry
 import org.eclipse.jface.resource.JFaceResources
-import org.eclipse.jface.text.DefaultInformationControl
-import org.eclipse.jface.text.IInformationControl
 import org.eclipse.jface.text.IInformationControlCreator
-import org.eclipse.jface.text.ITextHoverExtension
 import org.eclipse.swt.graphics.RGB
-import org.eclipse.swt.widgets.Shell
 import org.jetbrains.kotlin.core.model.KotlinAnalysisFileCache
 import org.jetbrains.kotlin.core.references.getReferenceExpression
 import org.jetbrains.kotlin.core.references.resolveToSourceDeclaration
@@ -64,38 +58,24 @@ import org.jetbrains.kotlin.ui.editors.navigation.getSourceFileForElement
 import org.jetbrains.kotlin.ui.editors.quickassist.resolveToDescriptor
 import java.net.URL
 
-class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlInput>, ITextHoverExtension {
+class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlInput> {
 
-    class KotlinInformationControlCreator : IInformationControlCreator {
-
-        private companion object {
-            const val FONT = "org.eclipse.jdt.ui.javadocfont"
-        }
-
-        override fun createInformationControl(parent: Shell?): IInformationControl =
-            if (BrowserInformationControl.isAvailable(parent)) {
-                BrowserInformationControl(parent, FONT, ToolBarManager())
-            } else {
-                DefaultInformationControl(parent, true)
-            }
-    }
-
-    private val fHoverControlCreator: JavadocHover.HoverControlCreator by lazy {
-        JavadocHover.HoverControlCreator(KotlinInformationControlCreator())
-    }
+    private var hoverControlCreator: IInformationControlCreator? = null
 
     override val hoverPriority: Int
         get() = 2
-
-    override fun getHoverControlCreator(): IInformationControlCreator = fHoverControlCreator
 
     override fun getHoverInfo(hoverData: HoverData): BrowserInformationControlInput? =
         KotlinAnnotationBrowserInformationControlInput(hoverData.hoverElement)
 
     override fun isAvailable(hoverData: HoverData): Boolean = true
 
+    // As in the Java editor: the hover turns into a control which can be focused, scrolled and resized when the
+    // mouse is moved into it. The creator is kept, so that the control can be reused
     override fun getHoverControlCreator(editor: KotlinEditor): IInformationControlCreator? =
-        JavadocHover.PresenterControlCreator(editor.javaEditor.site)
+        hoverControlCreator ?: JavadocHover.HoverControlCreator(
+            JavadocHover.PresenterControlCreator(editor.javaEditor.site)
+        ).also { hoverControlCreator = it }
 
     private class KotlinAnnotationBrowserInformationControlInput(
         val element: KtElement,
