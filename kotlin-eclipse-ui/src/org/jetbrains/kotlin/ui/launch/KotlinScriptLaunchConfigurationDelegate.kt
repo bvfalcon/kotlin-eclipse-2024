@@ -132,7 +132,7 @@ class KotlinScriptLaunchConfigurationDelegate : AbstractJavaLaunchConfigurationD
 
             val pathSeparator = System.getProperty("path.separator")
             val classpathEntries = environment.dependencies?.classpath?.map { it.path }.orEmpty() +
-                    (scriptEnvironment?.get("eclipseProjectClasspath") as? String)?.split(":").orEmpty()
+                    (scriptEnvironment?.get("eclipseProjectClasspath") as? String)?.split(pathSeparator).orEmpty()
 
             add("-kotlin-home")
             add(ProjectUtils.ktHome)

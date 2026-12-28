@@ -9,7 +9,7 @@ import kotlin.script.experimental.dependencies.ScriptDependencies
 class ProjectFilesResolver : DependenciesResolver {
     override fun resolve(scriptContents: ScriptContents, environment: Environment): DependenciesResolver.ResolveResult {
         val classpath = (environment["eclipseProjectClasspath"] as? String)
-            ?.split(":")
+            ?.split(File.pathSeparator)
             ?.map { File(it) }
             .orEmpty()
 
