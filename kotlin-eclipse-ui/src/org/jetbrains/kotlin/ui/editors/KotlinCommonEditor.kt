@@ -17,6 +17,8 @@
  *******************************************************************************/
 package org.jetbrains.kotlin.ui.editors
 
+import org.eclipse.core.runtime.ICoreRunnable
+import org.eclipse.core.runtime.jobs.Job
 import org.eclipse.core.resources.IFile
 import org.eclipse.debug.ui.actions.IRunToLineTarget
 import org.eclipse.debug.ui.actions.IToggleBreakpointsTarget
@@ -42,6 +44,7 @@ import org.eclipse.ui.PlatformUI
 import org.eclipse.ui.actions.ActionContext
 import org.eclipse.ui.views.contentoutline.IContentOutlinePage
 import org.jetbrains.kotlin.eclipse.ui.utils.IndenterUtil
+import org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorReconciler
 import org.jetbrains.kotlin.ui.commands.findReferences.KotlinFindReferencesInProjectAction
 import org.jetbrains.kotlin.ui.commands.findReferences.KotlinFindReferencesInWorkspaceAction
 import org.jetbrains.kotlin.ui.debug.KotlinRunToLineAdapter
@@ -91,8 +94,17 @@ abstract class KotlinCommonEditor : CompilationUnitEditor(), KotlinEditor {
         sourceViewerConfiguration = FileEditorConfiguration(colorManager, this, preferenceStore, kotlinReconcilingStrategy)
         kotlinReconcilingStrategy.addListener(KotlinLineAnnotationsReconciler)
         kotlinReconcilingStrategy.addListener(kotlinOutlinePage)
+        kotlinReconcilingStrategy.addListener(KotlinOverrideIndicatorReconciler)
 
         super.createPartControl(parent)
+
+        // The reconciler waits for the first edit, the marks are needed as soon as the file is open
+        val file = eclipseFile
+        if (file != null && !isScript) {
+            Job.createSystem("Kotlin override indicators", ICoreRunnable {
+                KotlinOverrideIndicatorReconciler.reconcile(file, this)
+            }).schedule()
+        }
 
         val sourceViewer = sourceViewer
         if (sourceViewer is ITextViewerExtension) {
@@ -202,6 +214,7 @@ abstract class KotlinCommonEditor : CompilationUnitEditor(), KotlinEditor {
 
         kotlinReconcilingStrategy.removeListener(KotlinLineAnnotationsReconciler)
         kotlinReconcilingStrategy.removeListener(kotlinOutlinePage)
+        kotlinReconcilingStrategy.removeListener(KotlinOverrideIndicatorReconciler)
         kotlinReconcilingStrategy.removeListener(KotlinLineAnnotationsReconciler)
 
         val sourceViewer = sourceViewer

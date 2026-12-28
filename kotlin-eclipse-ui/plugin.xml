@@ -162,6 +162,36 @@
    <extension
          point="org.eclipse.ui.editorActions">
       <editorContribution
+            id="org.jetbrains.kotlin.ui.KotlinFileEditor.OverrideIndicatorRulerActions"
+            targetID="org.jetbrains.kotlin.ui.editors.KotlinFileEditor">
+         <action
+               actionID="RulerClick"
+               class="org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorRulerAction"
+               id="org.jetbrains.kotlin.ui.editors.KotlinFileEditor.OverrideIndicatorRulerAction"
+               label="Open Overridden Declaration">
+         </action>
+      </editorContribution>
+      <editorContribution
+            id="org.jetbrains.kotlin.ui.KotlinScriptEditor.OverrideIndicatorRulerActions"
+            targetID="org.jetbrains.kotlin.ui.editors.KotlinScriptEditor">
+         <action
+               actionID="RulerClick"
+               class="org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorRulerAction"
+               id="org.jetbrains.kotlin.ui.editors.KotlinScriptEditor.OverrideIndicatorRulerAction"
+               label="Open Overridden Declaration">
+         </action>
+      </editorContribution>
+      <editorContribution
+            id="org.jetbrains.kotlin.ui.KotlinExternalReadOnlyEditor.OverrideIndicatorRulerActions"
+            targetID="org.jetbrains.kotlin.ui.editors.KotlinExternalReadOnlyEditor">
+         <action
+               actionID="RulerClick"
+               class="org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorRulerAction"
+               id="org.jetbrains.kotlin.ui.editors.KotlinExternalReadOnlyEditor.OverrideIndicatorRulerAction"
+               label="Open Overridden Declaration">
+         </action>
+      </editorContribution>
+      <editorContribution
             id="org.jetbrains.kotlin.ui.debug.KotlinFileEditor.BreakpointRulerActions"
             targetID="org.jetbrains.kotlin.ui.editors.KotlinFileEditor">
          <action
@@ -444,6 +474,19 @@
    <extension
          point="org.eclipse.ui.editors.markerAnnotationSpecification">
       <specification
+            annotationImageProvider="org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorImageProvider"
+            annotationType="org.jetbrains.kotlin.ui.annotation.override"
+            colorPreferenceKey="org.jetbrains.kotlin.ui.annotation.override.color"
+            colorPreferenceValue="180,207,205"
+            label="Kotlin Override Indicator"
+            overviewRulerPreferenceKey="org.jetbrains.kotlin.ui.annotation.override.overview"
+            overviewRulerPreferenceValue="false"
+            textPreferenceKey="org.jetbrains.kotlin.ui.annotation.override.text"
+            textPreferenceValue="false"
+            verticalRulerPreferenceKey="org.jetbrains.kotlin.ui.annotation.override.ruler"
+            verticalRulerPreferenceValue="true">
+      </specification>
+      <specification
             annotationImageProvider="org.jetbrains.kotlin.ui.editors.annotations.KotlinAnnotationImageProvider"
             annotationType="org.jetbrains.kotlin.ui.annotation.error"
             colorPreferenceKey="org.jetbrains.kotlin.ui.annotation.error.color"
@@ -495,6 +538,8 @@
    </extension>
    <extension
          point="org.eclipse.ui.editors.annotationTypes">
+      <type name="org.jetbrains.kotlin.ui.annotation.override">
+      </type>
       <type
             markerSeverity="1"
             markerType="org.jetbrains.kotlin.ui.marker"

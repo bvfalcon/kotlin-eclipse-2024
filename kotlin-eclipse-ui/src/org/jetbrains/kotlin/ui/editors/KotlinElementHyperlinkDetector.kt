@@ -31,6 +31,9 @@ import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtOperationReferenceExpression
 import org.jetbrains.kotlin.psi.KtReferenceExpression
+import org.jetbrains.kotlin.core.resolve.EclipseDescriptorUtils
+import org.jetbrains.kotlin.psi.KtNamedDeclaration
+import org.jetbrains.kotlin.resolve.BindingContext
 import org.jetbrains.kotlin.renderer.DescriptorRenderer
 import org.jetbrains.kotlin.ui.editors.navigation.KotlinOpenDeclarationAction
 
@@ -84,14 +87,32 @@ class KotlinElementHyperlinkDetector : AbstractHyperlinkDetector() {
         val tempTargets = createReferences(tempRef)
             .flatMap { it.getTargetDescriptors(context) }
 
-        return tempTargets.map {
+        val declarationLinks = tempTargets.map {
             KTGenericHyperLink(
                 wordRegion,
-                tempRenderer.render(it),
+                if (tempTargets.size == 1) "Open Declaration" else "Open " + tempRenderer.render(it),
                 textEditor,
                 it,
                 tempRef
             )
-        }.toTypedArray().takeIf { it.isNotEmpty() }
+        }
+
+        // On the name of a declaration there is nothing to refer to, but there are implementations, super and types
+        val declared = (tempRef as? KtNamedDeclaration)
+            ?.takeIf { tempTargets.isEmpty() && wordRegion != null }
+            ?.takeIf { it.name == tempDocument.get(wordRegion.offset, wordRegion.length) }
+            ?.let { context[BindingContext.DECLARATION_TO_DESCRIPTOR, it] }
+
+        val target = tempTargets.firstOrNull()?.let(EclipseDescriptorUtils::getDeclaredDescriptor) ?: declared
+        val otherLinks = target
+            ?.let { additionalHyperlinks(it, wordRegion!!, textEditor, tempRef, tempProject) }
+            .orEmpty()
+
+        // As in the Java editor, a declaration has a menu too: a single link is followed without one
+        val selfLink = declared
+            ?.takeIf { otherLinks.isNotEmpty() }
+            ?.let { KTGenericHyperLink(wordRegion!!, "Open Declaration", textEditor, it, tempRef) }
+
+        return (declarationLinks + listOfNotNull(selfLink) + otherLinks).toTypedArray().takeIf { it.isNotEmpty() }
     }
 }
