@@ -95,7 +95,10 @@ class MavenProjectCompilerProvider : ProjectCompilerProvider {
             }
         }
         plugins.map { it.jarName }.distinct().forEach { jarName ->
-            val jar = classpath.find { jarName in it.name && isCompilerPlugin(it) }
+            // Jars like kotlin-maven-noarg contain the plugin too but register only a part of what they contain,
+            // the compiler silently goes on without the rest
+            val jar = classpath.filter { jarName in it.name && isCompilerPlugin(it) }
+                .minByOrNull { if ("compiler-plugin" in it.name) 0 else 1 }
             if (jar != null) add("-Xplugin=${jar.absolutePath}")
             else KotlinLogger.logWarning("Kotlin compiler plugin '$jarName' isn't in dependencies of ${execution.plugin.id}")
         }

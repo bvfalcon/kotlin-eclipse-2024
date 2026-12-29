@@ -16,6 +16,10 @@
  *******************************************************************************/
 package org.jetbrains.kotlin.ui.editors.hover
 
+import org.jetbrains.kotlin.types.KotlinType
+import org.jetbrains.kotlin.descriptors.PackageFragmentDescriptor
+import org.jetbrains.kotlin.renderer.DescriptorRenderer
+import org.jetbrains.kotlin.descriptors.PropertyDescriptor
 import org.eclipse.jdt.internal.ui.JavaPlugin
 import org.eclipse.jdt.internal.ui.JavaPluginImages
 import org.eclipse.jdt.internal.ui.text.java.hover.JavadocHover
@@ -43,7 +47,6 @@ import org.jetbrains.kotlin.descriptors.DeclarationDescriptorWithVisibility
 import org.jetbrains.kotlin.descriptors.FunctionDescriptor
 import org.jetbrains.kotlin.descriptors.ValueDescriptor
 import org.jetbrains.kotlin.idea.kdoc.findKDoc
-import org.jetbrains.kotlin.load.java.lazy.descriptors.LazyJavaPackageFragment
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtFile
@@ -51,7 +54,6 @@ import org.jetbrains.kotlin.resolve.BindingContext.REFERENCE_TARGET
 import org.jetbrains.kotlin.resolve.descriptorUtil.fqNameSafe
 import org.jetbrains.kotlin.resolve.descriptorUtil.isExtension
 import org.jetbrains.kotlin.resolve.descriptorUtil.isExtensionProperty
-import org.jetbrains.kotlin.resolve.lazy.descriptors.LazyClassDescriptor
 import org.jetbrains.kotlin.ui.editors.KotlinEditor
 import org.jetbrains.kotlin.ui.editors.navigation.findDeclarationInParsedFile
 import org.jetbrains.kotlin.ui.editors.navigation.getSourceFileForElement
@@ -139,15 +141,44 @@ class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlIn
 
         private val DeclarationDescriptor.header: String?
             get() = when (this) {
-                is ValueDescriptor ->
-                    "${img(getImage(this))} ${if (isExtensionProperty) "${extensionReceiverParameter?.type}." else ""}$name: $type ${definedIn()}"
-                is FunctionDescriptor ->
-                    "${img(getImage(this))} fun ${if (isExtension) "${extensionReceiverParameter?.type}." else ""}$name: (" +
-                            valueParameters.joinToString(separator = ", ") { param -> "${param.name}: ${param.type}" } +
-                            ") -> $returnType ${definedIn()}"
-                is ClassDescriptor ->
-                    "${img(getImage(this))}  $kindString $name ${definedIn()}"
+                is ValueDescriptor -> {
+                    val receiver = if (isExtensionProperty) "${extensionReceiverParameter?.type?.render()}." else ""
+                    header(this, "$receiver$name: ${type.render()}")
+                }
+                is FunctionDescriptor -> {
+                    val receiver = if (isExtension) "${extensionReceiverParameter?.type?.render()}." else ""
+                    val parameters = valueParameters.joinToString { "${it.name}: ${it.type.render()}" }
+                    header(this, "fun $receiver$name: ($parameters) -> ${returnType?.render()}")
+                }
+                is ClassDescriptor -> header(this, "$kindString $name")
                 else -> null
+            }
+
+        private fun DeclarationDescriptor.header(visible: DeclarationDescriptorWithVisibility, signature: String) =
+            "${img(getImage(visible))} $annotationsHeader${escape("$signature ${definedIn()}")}"
+
+        // Annotations of types belong to the compiler and only hide the types themselves
+        private fun KotlinType.render() =
+            DescriptorRenderer.SHORT_NAMES_IN_TYPES.withOptions { annotationFilter = { false } }.renderType(this)
+
+        // Otherwise type arguments are taken for HTML tags and disappear
+        private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+        // As in the Java editor, annotations are shown line by line above the declaration
+        private val DeclarationDescriptor.annotationsHeader: String
+            get() {
+                // Annotations of a property can belong to its field or getter
+                val targets = listOfNotNull(
+                    annotations,
+                    (this as? PropertyDescriptor)?.backingField?.annotations,
+                    (this as? PropertyDescriptor)?.getter?.annotations
+                )
+
+                return targets.flatMap { it }
+                    .filter { it.fqName?.asString() != "kotlin.Metadata" }
+                    .map { DescriptorRenderer.SHORT_NAMES_IN_TYPES.renderAnnotation(it) }
+                    .distinct()
+                    .joinToString("") { escape(it) + "<br>" }
             }
 
         private fun DeclarationDescriptorWithVisibility.getImage() =
@@ -174,9 +205,9 @@ class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlIn
         private fun DeclarationDescriptor.definedIn() = with(containingDeclaration) {
             "defined in " + when (this) {
                 is FunctionDescriptor -> "fun $fqNameSafe"
-                is LazyJavaPackageFragment -> "package $fqName"
-                is LazyClassDescriptor -> "$kindString $name"
-                else -> this
+                is PackageFragmentDescriptor -> "package ${fqName.asString().ifEmpty { "<root>" }}"
+                is ClassDescriptor -> "$kindString $name"
+                else -> this?.name
             }
         }
 
