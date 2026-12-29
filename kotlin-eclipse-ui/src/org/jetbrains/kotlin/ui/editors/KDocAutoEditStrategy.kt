@@ -1,5 +1,7 @@
 package org.jetbrains.kotlin.ui.editors
 
+import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtClass
 import org.eclipse.jdt.ui.PreferenceConstants
 import org.eclipse.jdt.ui.text.IJavaPartitions
 import org.eclipse.jface.text.DocumentCommand
@@ -21,7 +23,8 @@ private const val COMMENT_END = "*/"
 
 /**
  * Handles Enter inside of comments the same way as the Java editor does: closes a new comment, adds tags
- * for parameters and the result of the function below it, and starts next lines of a comment with an asterisk.
+ * for parameters and the result of the function or for properties of the data class below it, and starts next
+ * lines of a comment with an asterisk.
  *
  * It's controlled by the settings of the Java editor (Java > Editor > Typing).
  */
@@ -123,19 +126,34 @@ class KDocAutoEditStrategy(private val editor: KotlinEditor) : IAutoEditStrategy
         text.substring(text.lastIndexOf('\n', offset) + 1, offset).count { it == '"' } % 2 == 1
 
     private fun getTags(document: IDocument, commentStart: Int, commentEnd: Int): List<String> {
-        val function = try {
-            findFunction(document.get(), commentStart, commentEnd)
+        val declaration = try {
+            findDeclaration(document.get(), commentStart, commentEnd)
         } catch (e: Exception) {
             KotlinLogger.logError("Could not get tags for a comment", e)
             null
-        } ?: return emptyList()
+        }
 
+        return when (declaration) {
+            is KtFunction -> getFunctionTags(declaration)
+            is KtClass -> getDataClassTags(declaration)
+            else -> emptyList()
+        }
+    }
+
+    private fun getFunctionTags(function: KtFunction): List<String> {
         val parameters = function.typeParameters.mapNotNull { it.name } + function.valueParameters.mapNotNull { it.name }
         return parameters.map { "@param $it" } + if (returnsValue(function)) listOf("@return") else emptyList()
     }
 
-    /** Looks for a function right after the comment, which is excluded, because the code below is a part of it for now. */
-    private fun findFunction(text: String, commentStart: Int, commentEnd: Int): KtFunction? {
+    // In KDoc properties declared in a constructor are described by their own tag
+    private fun getDataClassTags(dataClass: KtClass): List<String> =
+        dataClass.typeParameters.mapNotNull { it.name }.map { "@param $it" } +
+                dataClass.primaryConstructorParameters.mapNotNull { parameter ->
+                    parameter.name?.let { if (parameter.hasValOrVar()) "@property $it" else "@param $it" }
+                }
+
+    /** Looks for a function or a data class right after the comment, which is excluded, because the code below is a part of it for now. */
+    private fun findDeclaration(text: String, commentStart: Int, commentEnd: Int): KtDeclaration? {
         val file = editor.eclipseFile ?: return null
 
         val textBefore = text.substring(0, commentStart).replace("\r\n", "\n")
@@ -146,8 +164,8 @@ class KDocAutoEditStrategy(private val editor: KotlinEditor) : IAutoEditStrategy
         return ktFile.findElementAt(offset)
             ?.parents
             ?.takeWhile { it.textRange.startOffset == offset }
-            ?.filterIsInstance<KtFunction>()
-            ?.firstOrNull { it is KtNamedFunction || it is KtSecondaryConstructor }
+            ?.filterIsInstance<KtDeclaration>()
+            ?.firstOrNull { it is KtNamedFunction || it is KtSecondaryConstructor || it is KtClass && it.isData() }
             ?.takeIf { it.docComment == null }
     }
 
