@@ -55,6 +55,10 @@ object KotlinCompletionUtils {
             SearchPattern.camelCaseMatch(prefix, completion)
     }
     
+    // Whether the proposals were not asked for by the user, then only the fast ones are searched
+    @Volatile
+    var automaticRequest = false
+
     fun getReferenceVariants(
         simpleNameExpression: KtSimpleNameExpression,
         nameFilter: (Name) -> Boolean,

@@ -1,5 +1,14 @@
 package org.jetbrains.kotlin.ui.editors
 
+import org.eclipse.jdt.internal.ui.typehierarchy.HierarchyInformationControl
+import org.eclipse.jdt.ui.text.IJavaPartitions
+import org.eclipse.jface.text.AbstractInformationControlManager
+import org.eclipse.jface.text.IDocument
+import org.eclipse.jface.text.ITextViewer
+import org.eclipse.jface.text.information.IInformationProvider
+import org.eclipse.jface.text.information.IInformationProviderExtension
+import org.eclipse.jface.text.information.InformationPresenter
+import org.eclipse.swt.SWT
 import org.eclipse.core.runtime.IProgressMonitor
 import org.eclipse.jdt.core.Flags
 import org.eclipse.jdt.core.IJavaElement
@@ -7,17 +16,12 @@ import org.eclipse.jdt.core.IJavaProject
 import org.eclipse.jdt.core.IMethod
 import org.eclipse.jdt.core.IType
 import org.eclipse.jdt.internal.ui.javaeditor.EditorUtility
-import org.eclipse.jdt.ui.JavaElementLabelProvider
 import org.eclipse.jdt.ui.JavaUI
 import org.eclipse.jface.dialogs.MessageDialog
-import org.eclipse.jface.dialogs.ProgressMonitorDialog
-import org.eclipse.jface.operation.IRunnableWithProgress
 import org.eclipse.jface.text.IRegion
 import org.eclipse.jface.text.hyperlink.IHyperlink
-import org.eclipse.jface.viewers.ArrayContentProvider
-import org.eclipse.jface.window.Window
 import org.eclipse.ui.PlatformUI
-import org.eclipse.ui.dialogs.ListDialog
+import org.jetbrains.kotlin.core.log.KotlinLogger
 import org.jetbrains.kotlin.builtins.KotlinBuiltIns
 import org.jetbrains.kotlin.core.model.sourceElementsToLightElements
 import org.jetbrains.kotlin.core.resolve.lang.java.structure.EclipseJavaElementUtil
@@ -67,7 +71,7 @@ internal fun additionalHyperlinks(
     fun goto(target: DeclarationDescriptor) = gotoElement(target, fromElement, editor, javaProject)
 
     if (descriptor.canBeImplemented()) {
-        link("Open Implementation") { openImplementation(descriptor, javaProject) }
+        link("Open Implementation") { openImplementation(descriptor, javaProject, region, editor) }
     }
 
     if (descriptor is CallableMemberDescriptor && descriptor !is ConstructorDescriptor) {
@@ -103,35 +107,41 @@ private fun KotlinType.classToOpen(): ClassDescriptor? =
     (constructor.declarationDescriptor as? ClassDescriptor)
         ?.takeUnless { KotlinBuiltIns.isUnit(this) || KotlinBuiltIns.isNothing(this) }
 
-private fun openImplementation(descriptor: DeclarationDescriptor, javaProject: IJavaProject) {
+private fun openImplementation(
+    descriptor: DeclarationDescriptor,
+    javaProject: IJavaProject,
+    region: IRegion,
+    editor: KotlinEditor
+) {
     val shell = PlatformUI.getWorkbench().activeWorkbenchWindow.shell
     val element = findJavaElement(descriptor, javaProject)
 
     var implementations = emptyList<IJavaElement>()
     if (element != null) {
-        ProgressMonitorDialog(shell).run(true, true, IRunnableWithProgress { monitor ->
+        // A dialog is shown only when the search takes long, a usual one ends before it could be read
+        PlatformUI.getWorkbench().progressService.busyCursorWhile { monitor ->
             implementations = findImplementations(element, monitor)
-        })
+        }
     }
 
     val selected = when (implementations.size) {
         0 -> {
+            // An empty result is often right, the details tell it apart from a failed search
+            val binFolder = javaProject.project.getFolder("kotlin_bin")
+            KotlinLogger.logWarning(
+                "No implementations of $descriptor\n" +
+                        "project=${javaProject.elementName}, element=${element?.handleIdentifier}, " +
+                        "exists=${element?.exists()}, kotlin_bin exists=${binFolder.exists()}, " +
+                        "linked=${binFolder.isLinked}"
+            )
             MessageDialog.openInformation(shell, "Open Implementation", "No implementations were found")
             null
         }
 
         1 -> implementations.single()
-        else -> ListDialog(shell).run {
-            setTitle("Open Implementation")
-            setMessage("Select an implementation to open")
-            setContentProvider(ArrayContentProvider.getInstance())
-            setLabelProvider(
-                JavaElementLabelProvider(
-                    JavaElementLabelProvider.SHOW_DEFAULT or JavaElementLabelProvider.SHOW_POST_QUALIFIED
-                )
-            )
-            setInput(implementations.toTypedArray())
-            if (open() == Window.OK) result?.firstOrNull() as? IJavaElement else null
+        else -> {
+            showImplementations(element!!, region, editor)
+            null
         }
     } ?: return
 
@@ -140,6 +150,36 @@ private fun openImplementation(descriptor: DeclarationDescriptor, javaProject: I
     if (!EclipseJavaElementUtil.isKotlinLightClass(selected)) {
         JavaUI.revealInEditor(editorPart, selected)
     }
+}
+
+// Several implementations are shown the way the Java editor does it: a popup with the classes under the name
+private fun showImplementations(element: IJavaElement, region: IRegion, editor: KotlinEditor) {
+    val viewer = editor.javaEditor.viewer ?: return
+
+    val presenter = InformationPresenter { parent ->
+        HierarchyInformationControl(parent, SWT.RESIZE, SWT.V_SCROLL or SWT.H_SCROLL)
+    }
+    val provider = object : IInformationProvider, IInformationProviderExtension {
+        override fun getSubject(textViewer: ITextViewer, offset: Int): IRegion = region
+
+        @Deprecated("Replaced by getInformation2")
+        override fun getInformation(textViewer: ITextViewer, subject: IRegion): String? = null
+
+        override fun getInformation2(textViewer: ITextViewer, subject: IRegion): Any = element
+    }
+
+    presenter.setDocumentPartitioning(IJavaPartitions.JAVA_PARTITIONING)
+    for (contentType in listOf(
+        IDocument.DEFAULT_CONTENT_TYPE, IJavaPartitions.JAVA_DOC, IJavaPartitions.JAVA_MULTI_LINE_COMMENT,
+        IJavaPartitions.JAVA_SINGLE_LINE_COMMENT, IJavaPartitions.JAVA_STRING, IJavaPartitions.JAVA_CHARACTER
+    )) {
+        presenter.setInformationProvider(provider, contentType)
+    }
+    presenter.setAnchor(AbstractInformationControlManager.ANCHOR_BOTTOM)
+    presenter.setSizeConstraints(60, 20, true, false)
+    presenter.install(viewer)
+    presenter.setOffset(region.offset)
+    presenter.showInformation()
 }
 
 private fun findJavaElement(descriptor: DeclarationDescriptor, javaProject: IJavaProject): IJavaElement? {

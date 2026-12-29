@@ -59,7 +59,8 @@ abstract class KotlinCompletionProcessor(
 ) : IContentAssistProcessor, ICompletionListener {
 
     companion object {
-        private val VALID_PROPOSALS_CHARS = charArrayOf()
+        // Proposals are shown by themselves after a dot and while a name is typed
+        private val VALID_PROPOSALS_CHARS = (listOf('.', '_') + ('a'..'z') + ('A'..'Z')).toCharArray()
         fun createKotlinCompletionProcessors(
             editor: KotlinEditor,
             assistant: ContentAssistant? = null,
@@ -88,7 +89,10 @@ abstract class KotlinCompletionProcessor(
                     viewer: ITextViewer,
                     offset: Int
                 ): List<ICompletionProposal>? =
-                    simpleNameExpression?.takeIf { identifierPart.isNotBlank() }?.let {
+                    simpleNameExpression?.takeIf {
+                        // Searching libraries for the first letters would delay the typing
+                        identifierPart.isNotBlank() && (!KotlinCompletionUtils.automaticRequest || identifierPart.length > 2)
+                    }?.let {
                         generateNonImportedCompletionProposals(
                             identifierPart,
                             simpleNameExpression,

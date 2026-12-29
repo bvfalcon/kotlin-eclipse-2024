@@ -16,6 +16,11 @@
  *******************************************************************************/
 package org.jetbrains.kotlin.ui.editors
 
+import org.jetbrains.kotlin.ui.editors.completion.KotlinCompletionUtils
+import org.eclipse.jface.text.contentassist.ICompletionProposal
+import org.eclipse.jface.text.contentassist.ICompletionListenerExtension
+import org.eclipse.jface.text.contentassist.ICompletionListener
+import org.eclipse.jface.text.contentassist.ContentAssistEvent
 import org.eclipse.jdt.ui.PreferenceConstants
 import org.eclipse.jdt.ui.text.IColorManager
 import org.eclipse.jdt.ui.text.IJavaPartitions
@@ -63,6 +68,8 @@ class FileEditorConfiguration(colorManager: IColorManager,
 
         addContentAssistProcessor(KotlinContextInfoContentAssistProcessor(fileEditor), IDocument.DEFAULT_CONTENT_TYPE)
 
+        addCompletionListener(AutomaticRequestListener)
+
         val autoActivation = fPreferenceStore.getBoolean(PreferenceConstants.CODEASSIST_AUTOACTIVATION)
         enableAutoActivation(autoActivation)
         
@@ -85,8 +92,26 @@ class FileEditorConfiguration(colorManager: IColorManager,
         
         enableColoredLabels(true)
         
-        setShowEmptyList(true)
+        // Automatic proposals must not show an empty window while something new is typed
+        setShowEmptyList(false)
     }
+}
+
+private object AutomaticRequestListener : ICompletionListener, ICompletionListenerExtension {
+    override fun assistSessionStarted(event: ContentAssistEvent) {
+        KotlinCompletionUtils.automaticRequest = event.isAutoActivated
+    }
+
+    // The user asks for more proposals in the window opened by itself
+    override fun assistSessionRestarted(event: ContentAssistEvent) {
+        KotlinCompletionUtils.automaticRequest = false
+    }
+
+    override fun assistSessionEnded(event: ContentAssistEvent) {
+        KotlinCompletionUtils.automaticRequest = false
+    }
+
+    override fun selectionChanged(proposal: ICompletionProposal?, smartToggle: Boolean) {}
 }
 
 fun getColor(store: IPreferenceStore, key: String, manager: IColorManager): Color {
