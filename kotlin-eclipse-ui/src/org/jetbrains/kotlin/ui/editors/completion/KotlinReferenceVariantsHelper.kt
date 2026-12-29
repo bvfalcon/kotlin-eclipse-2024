@@ -403,17 +403,20 @@ class KotlinReferenceVariantsHelper(
         skippingFailures { addNonExtensionMembers(receiverTypes, kindFilter, nameFilter, constructorFilter = { it.isInner }) }
         skippingFailures { addMemberExtensions(implicitReceiverTypes, receiverTypes, callType, kindFilter, nameFilter) }
         skippingFailures { addScopeAndSyntheticExtensions(resolutionScope, receiverTypes, callType, kindFilter, nameFilter) }
-        skippingFailures {
-            addNotImportedTopLevelCallables(
-                receiverTypes,
-                kindFilter,
-                nameFilter,
-                javaProject,
-                ktFile,
-                file,
-                identifierPart,
-                allowNoReceiver
-            )
+        // Takes seconds for the first letters of a name, too long for proposals shown by themselves
+        if (!KotlinCompletionUtils.automaticRequest) {
+            skippingFailures {
+                addNotImportedTopLevelCallables(
+                    receiverTypes,
+                    kindFilter,
+                    nameFilter,
+                    javaProject,
+                    ktFile,
+                    file,
+                    identifierPart,
+                    allowNoReceiver
+                )
+            }
         }
     }
 
@@ -448,12 +451,20 @@ class KotlinReferenceVariantsHelper(
 
             val tempClassNames = hashMapOf<String, String>()
 
+            // Packages of the found callables
+            val callablePackages = linkedSetOf<String>()
+
             val collector = object : MethodNameMatchRequestor() {
                 override fun acceptMethodNameMatch(match: MethodNameMatch) {
                     if (Flags.isPublic(match.modifiers)) {
                         val type = match.method.declaringType
                         if (type.mayBeWrittenInKotlin()) {
-                            tempClassNames[type.getTypeQualifiedName('.')] = type.packageFragment.elementName
+                            val packageName = type.packageFragment.elementName
+                            // Only objects have members which can be imported, loading other classes is a waste
+                            if (type.declaringType != null || type.getField("INSTANCE").exists()) {
+                                tempClassNames[type.getTypeQualifiedName('.')] = packageName
+                            }
+                            callablePackages.add(packageName)
                         }
                     }
                 }
@@ -492,19 +503,10 @@ class KotlinReferenceVariantsHelper(
                 null
             )
 
-            // Many classes found by the search share a package (top level functions live in file facades), and
-            // of the members of classes only those of objects can be imported
-            val tempPackages = linkedSetOf<PackageViewDescriptor>()
-
             val tempClasses = tempClassNames.mapNotNull { (className, packageName) ->
                 val tempClassId = ClassId(FqName(packageName), FqName(className), false)
                 // Fails for a class with a supertype or a signature from a library that is not in the class path
-                skippingFailures {
-                    moduleDescriptor.findClassAcrossModuleDependencies(tempClassId) ?: run {
-                        tempPackages.add(resolutionFacade.moduleDescriptor.getPackage(FqName(packageName)))
-                        null
-                    }
-                }
+                skippingFailures { moduleDescriptor.findClassAcrossModuleDependencies(tempClassId) }
             }.filter { it.kind == ClassKind.OBJECT }
 
             val importsSet = ktFile.importDirectives
@@ -513,10 +515,7 @@ class KotlinReferenceVariantsHelper(
 
             val originPackage = ktFile.packageFqName.asString()
 
-            fun MemberScope.filterByKindAndName() = getDescriptorsFiltered(
-                kindFilter.intersect(CALLABLES),
-                nameFilter
-            ).asSequence()
+            fun Collection<DeclarationDescriptor>.filterApplicable() = asSequence()
                 .filterIsInstance<CallableDescriptor>()
                 .filter { callDesc ->
                     val tempFuzzy = callDesc.fuzzyExtensionReceiverType()
@@ -539,9 +538,25 @@ class KotlinReferenceVariantsHelper(
                             callDesc.importableFqName?.parent()?.asString() != originPackage
                 }.toList()
 
+            // A package is asked for its callables by their names: listing all of its members loads every class
+            // of it, which for a few packages of libraries takes gigabytes of memory
+            val topLevelCallables = callablePackages.flatMap { packageName ->
+                skippingFailures {
+                    val scope = resolutionFacade.moduleDescriptor.getPackage(FqName(packageName)).memberScope
+                    (scope.getFunctionNames() + scope.getVariableNames()).filter(nameFilter).flatMap { name ->
+                        scope.getContributedFunctions(name, NoLookupLocation.FROM_IDE) +
+                                scope.getContributedVariables(name, NoLookupLocation.FROM_IDE)
+                    }
+                }.orEmpty()
+            }
+
             val tempDescriptors =
-                tempPackages.flatMap { it.memberScope.filterByKindAndName() } +
-                        tempClasses.flatMap { it.unsubstitutedMemberScope.filterByKindAndName() }
+                topLevelCallables.filter { kindFilter.intersect(CALLABLES).accepts(it) }.filterApplicable() +
+                        tempClasses.flatMap {
+                            it.unsubstitutedMemberScope
+                                .getDescriptorsFiltered(kindFilter.intersect(CALLABLES), nameFilter)
+                                .filterApplicable()
+                        }
 
             tempDescriptors
                 .map {

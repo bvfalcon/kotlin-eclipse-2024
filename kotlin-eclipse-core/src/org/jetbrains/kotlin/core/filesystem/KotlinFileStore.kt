@@ -137,8 +137,9 @@ public class KotlinFileStore(file: File) : LocalFile(file) {
     }
 
     private inline fun <reified T : IResource> findResourceInWorkspace(search: (URI) -> Array<T>?): T? {
-        val absolutePath = file.toURI().path
-        val pathRelatedToKtFileSystem = URI(KotlinFileSystem.SCHEME, null, absolutePath, null)
+        // The path is one inside the workspace, not on the disk. File.toURI() would resolve it against
+        // the current drive on Windows ("/C:/project/..."), and no resource would be found by such a location.
+        val pathRelatedToKtFileSystem = URI(KotlinFileSystem.SCHEME, null, file.invariantSeparatorsPath, null)
         val resources = search(pathRelatedToKtFileSystem)
         return if (resources != null && resources.isNotEmpty()) {
             assert(resources.size == 1, { "By ${pathRelatedToKtFileSystem} found more than one file" })

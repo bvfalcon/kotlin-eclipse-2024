@@ -1,5 +1,7 @@
 package org.jetbrains.kotlin.core.imports
 
+import org.jetbrains.kotlin.incremental.components.NoLookupLocation
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.descriptors.*
 import org.jetbrains.kotlin.descriptors.impl.DeclarationDescriptorVisitorEmptyBodies
 import org.jetbrains.kotlin.name.FqName
@@ -37,7 +39,13 @@ class FunctionImportFinder(
                 .map { it.substringAfter('.') }
 
         val groupedEntries = (data + possiblePackageLevelFunctions).groupByQualifier()
-        return scope.getContributedDescriptors { it.asString() in groupedEntries.keys }
+        // The members are asked by their names: listing all of them loads every class of a package
+        return groupedEntries.keys.filter(Name::isValidIdentifier).map(Name::identifier)
+            .flatMap { name ->
+                scope.getContributedFunctions(name, NoLookupLocation.FROM_IDE) +
+                        scope.getContributedVariables(name, NoLookupLocation.FROM_IDE) +
+                        listOfNotNull(scope.getContributedClassifier(name, NoLookupLocation.FROM_IDE))
+            }
             .flatMap { it.accept(this, groupedEntries[it.name.asString()].orEmpty()) }
     }
 
