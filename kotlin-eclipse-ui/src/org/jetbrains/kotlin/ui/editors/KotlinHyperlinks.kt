@@ -1,14 +1,5 @@
 package org.jetbrains.kotlin.ui.editors
 
-import org.eclipse.jdt.internal.ui.typehierarchy.HierarchyInformationControl
-import org.eclipse.jdt.ui.text.IJavaPartitions
-import org.eclipse.jface.text.AbstractInformationControlManager
-import org.eclipse.jface.text.IDocument
-import org.eclipse.jface.text.ITextViewer
-import org.eclipse.jface.text.information.IInformationProvider
-import org.eclipse.jface.text.information.IInformationProviderExtension
-import org.eclipse.jface.text.information.InformationPresenter
-import org.eclipse.swt.SWT
 import org.eclipse.core.runtime.IProgressMonitor
 import org.eclipse.jdt.core.Flags
 import org.eclipse.jdt.core.IJavaElement
@@ -116,12 +107,26 @@ private fun openImplementation(
     val shell = PlatformUI.getWorkbench().activeWorkbenchWindow.shell
     val element = findJavaElement(descriptor, javaProject)
 
-    var implementations = emptyList<IJavaElement>()
-    if (element != null) {
-        // A dialog is shown only when the search takes long, a usual one ends before it could be read
-        PlatformUI.getWorkbench().progressService.busyCursorWhile { monitor ->
-            implementations = findImplementations(element, monitor)
+    var subtypes = emptyList<Subtype>()
+    // A dialog is shown only when the search takes long, a usual one ends before it could be read
+    PlatformUI.getWorkbench().progressService.busyCursorWhile { monitor ->
+        val found = element?.let { findSubtypes(it, monitor) }.orEmpty()
+        // Sources are more reliable than the index, so their results come first
+        val fromSources = findKotlinSubtypes(descriptor, javaProject, monitor)
+        subtypes = (fromSources + found).distinctBy { it.name }
+
+        val missed = fromSources.map { it.name } - found.mapTo(hashSetOf()) { it.name }
+        if (missed.isNotEmpty()) {
+            KotlinLogger.logWarning("The Java search has missed implementations of $descriptor: $missed")
         }
+    }
+
+    // Subtypes which only inherit the method are shown in the tree, but they are not implementations of it
+    val isMethod = element is IMethod || descriptor is CallableMemberDescriptor
+    val implementations = if (isMethod) {
+        subtypes.filterNot { it.isMemberAbstract }.mapNotNull { it.member }
+    } else {
+        subtypes.map { it.type }
     }
 
     val selected = when (implementations.size) {
@@ -140,46 +145,40 @@ private fun openImplementation(
 
         1 -> implementations.single()
         else -> {
-            showImplementations(element!!, region, editor)
+            showImplementations(descriptor, element, subtypes, javaProject, region, editor)
             null
         }
     } ?: return
 
+    openImplementationElement(selected)
+}
+
+private fun openImplementationElement(element: IJavaElement) {
     // A Kotlin editor selects the declaration while it is opened
-    val editorPart = EditorUtility.openInEditor(selected, true)
-    if (!EclipseJavaElementUtil.isKotlinLightClass(selected)) {
-        JavaUI.revealInEditor(editorPart, selected)
+    val editorPart = EditorUtility.openInEditor(element, true)
+    if (!EclipseJavaElementUtil.isKotlinLightClass(element)) {
+        JavaUI.revealInEditor(editorPart, element)
     }
 }
 
-// Several implementations are shown the way the Java editor does it: a popup with the classes under the name
-private fun showImplementations(element: IJavaElement, region: IRegion, editor: KotlinEditor) {
+private fun showImplementations(
+    descriptor: DeclarationDescriptor,
+    element: IJavaElement?,
+    subtypes: List<Subtype>,
+    javaProject: IJavaProject,
+    region: IRegion,
+    editor: KotlinEditor
+) {
     val viewer = editor.javaEditor.viewer ?: return
+    val base = element
+        ?: ((descriptor as? ClassDescriptor) ?: descriptor.containingDeclaration as? ClassDescriptor)
+            ?.let { javaProject.findType(it.fqNameSafe.asString()) }
+        ?: return
 
-    val presenter = InformationPresenter { parent ->
-        HierarchyInformationControl(parent, SWT.RESIZE, SWT.V_SCROLL or SWT.H_SCROLL)
-    }
-    val provider = object : IInformationProvider, IInformationProviderExtension {
-        override fun getSubject(textViewer: ITextViewer, offset: Int): IRegion = region
-
-        @Deprecated("Replaced by getInformation2")
-        override fun getInformation(textViewer: ITextViewer, subject: IRegion): String? = null
-
-        override fun getInformation2(textViewer: ITextViewer, subject: IRegion): Any = element
-    }
-
-    presenter.setDocumentPartitioning(IJavaPartitions.JAVA_PARTITIONING)
-    for (contentType in listOf(
-        IDocument.DEFAULT_CONTENT_TYPE, IJavaPartitions.JAVA_DOC, IJavaPartitions.JAVA_MULTI_LINE_COMMENT,
-        IJavaPartitions.JAVA_SINGLE_LINE_COMMENT, IJavaPartitions.JAVA_STRING, IJavaPartitions.JAVA_CHARACTER
-    )) {
-        presenter.setInformationProvider(provider, contentType)
-    }
-    presenter.setAnchor(AbstractInformationControlManager.ANCHOR_BOTTOM)
-    presenter.setSizeConstraints(60, 20, true, false)
-    presenter.install(viewer)
-    presenter.setOffset(region.offset)
-    presenter.showInformation()
+    val isMethod = element is IMethod || descriptor is CallableMemberDescriptor
+    KotlinImplementationsPopup(
+        viewer.textWidget, viewer, region, base, subtypes, isMethod, ::openImplementationElement
+    ).open()
 }
 
 private fun findJavaElement(descriptor: DeclarationDescriptor, javaProject: IJavaProject): IJavaElement? {
@@ -202,12 +201,19 @@ private fun findJavaElement(descriptor: DeclarationDescriptor, javaProject: IJav
     }
 }
 
-private fun findImplementations(element: IJavaElement, monitor: IProgressMonitor): List<IJavaElement> =
-    when (element) {
-        is IType -> element.newTypeHierarchy(monitor).getAllSubtypes(element).toList()
-        is IMethod -> element.declaringType.newTypeHierarchy(monitor)
-            .getAllSubtypes(element.declaringType)
-            .mapNotNull { type -> type.findMethods(element)?.firstOrNull { !Flags.isAbstract(it.flags) } }
+// What the Java search knows about subtypes
+private fun findSubtypes(element: IJavaElement, monitor: IProgressMonitor): List<Subtype> {
+    val method = element as? IMethod
+    val base = method?.declaringType ?: element as? IType ?: return emptyList()
+    val hierarchy = base.newTypeHierarchy(monitor)
 
-        else -> emptyList()
+    return hierarchy.getAllSubtypes(base).map { type ->
+        val member = method?.let { type.findMethods(it)?.firstOrNull() }
+        Subtype(
+            type,
+            hierarchy.getSupertypes(type).map { it.getFullyQualifiedName('.') },
+            member,
+            member != null && Flags.isAbstract(member.flags)
+        )
     }
+}
