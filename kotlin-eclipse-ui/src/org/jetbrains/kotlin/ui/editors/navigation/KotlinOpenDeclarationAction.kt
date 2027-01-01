@@ -60,8 +60,17 @@ class KotlinOpenDeclarationAction(val editor: KotlinEditor) : SelectionDispatchA
             EditorUtil.getJetElement(editor, selection.offset) ?: return
         val javaProject = editor.javaProject ?: return
 
-        val data = getNavigationData(selectedExpression, javaProject) ?: return
+        val data = getNavigationData(selectedExpression, javaProject)
+        if (data != null) {
+            gotoElement(data.sourceElement, data.descriptor, selectedExpression, editor, javaProject)
+            return
+        }
 
-        gotoElement(data.sourceElement, data.descriptor, selectedExpression, editor, javaProject)
+        // A member of a built-in class which comes from Java, for example stream() of a Kotlin list
+        val context = selectedExpression.getBindingContext()
+        createReferences(selectedExpression)
+            .flatMap { it.getTargetDescriptors(context) }
+            .firstOrNull()
+            ?.let { gotoElement(EclipseDescriptorUtils.getDeclaredDescriptor(it), selectedExpression, editor, javaProject) }
     }
 }

@@ -16,6 +16,7 @@
 *******************************************************************************/
 package org.jetbrains.kotlin.ui.editors.navigation
 
+import org.eclipse.jdt.core.IJavaElement
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
@@ -83,7 +84,16 @@ private val RUNTIME_SOURCE_MAPPER = KOTLIN_SOURCE_PATH.createSourceMapperWithRoo
 fun gotoElement(descriptor: DeclarationDescriptor, fromElement: KtElement,
                 fromEditor: KotlinEditor, javaProject: IJavaProject) {
     val elementWithSource = getElementWithSource(descriptor, javaProject.project)
-    if (elementWithSource != null) gotoElement(elementWithSource, descriptor, fromElement, fromEditor, javaProject)
+    if (elementWithSource != null) {
+        gotoElement(elementWithSource, descriptor, fromElement, fromEditor, javaProject)
+    } else {
+        findJavaDeclaration(descriptor, javaProject)?.let(::openJavaElement)
+    }
+}
+
+private fun openJavaElement(javaElement: IJavaElement) {
+    val editorPart = EditorUtility.openInEditor(javaElement, OpenStrategy.activateOnOpen())
+    JavaUI.revealInEditor(editorPart, javaElement)
 }
 
 fun getElementWithSource(descriptor: DeclarationDescriptor, project: IProject): SourceElement? {

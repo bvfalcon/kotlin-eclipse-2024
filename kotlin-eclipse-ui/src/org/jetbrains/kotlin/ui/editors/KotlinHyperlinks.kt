@@ -1,5 +1,7 @@
 package org.jetbrains.kotlin.ui.editors
 
+import org.jetbrains.kotlin.ui.editors.navigation.findJavaDeclaration
+import org.jetbrains.kotlin.ui.editors.navigation.findJavaClass
 import org.eclipse.core.runtime.IProgressMonitor
 import org.eclipse.jdt.core.Flags
 import org.eclipse.jdt.core.IJavaElement
@@ -24,7 +26,6 @@ import org.jetbrains.kotlin.descriptors.FunctionDescriptor
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.descriptors.VariableDescriptor
 import org.jetbrains.kotlin.psi.KtElement
-import org.jetbrains.kotlin.resolve.descriptorUtil.fqNameSafe
 import org.jetbrains.kotlin.types.KotlinType
 import org.jetbrains.kotlin.ui.editors.navigation.getElementWithSource
 import org.jetbrains.kotlin.ui.editors.navigation.gotoElement
@@ -172,7 +173,7 @@ private fun showImplementations(
     val viewer = editor.javaEditor.viewer ?: return
     val base = element
         ?: ((descriptor as? ClassDescriptor) ?: descriptor.containingDeclaration as? ClassDescriptor)
-            ?.let { javaProject.findType(it.fqNameSafe.asString()) }
+            ?.let { findJavaClass(it, javaProject) }
         ?: return
 
     val isMethod = element is IMethod || descriptor is CallableMemberDescriptor
@@ -187,18 +188,8 @@ private fun findJavaElement(descriptor: DeclarationDescriptor, javaProject: IJav
         ?.firstOrNull { it is IType || it is IMethod }
         ?.let { return it }
 
-    // Declarations from libraries are found by their names
-    return when (descriptor) {
-        is ClassDescriptor -> javaProject.findType(descriptor.fqNameSafe.asString())
-        is FunctionDescriptor -> (descriptor.containingDeclaration as? ClassDescriptor)
-            ?.let { javaProject.findType(it.fqNameSafe.asString()) }
-            ?.methods
-            ?.firstOrNull {
-                it.elementName == descriptor.name.asString() && it.numberOfParameters == descriptor.valueParameters.size
-            }
-
-        else -> null
-    }
+    // Declarations from libraries and built-in ones are found by their names
+    return findJavaDeclaration(descriptor, javaProject)
 }
 
 // What the Java search knows about subtypes
