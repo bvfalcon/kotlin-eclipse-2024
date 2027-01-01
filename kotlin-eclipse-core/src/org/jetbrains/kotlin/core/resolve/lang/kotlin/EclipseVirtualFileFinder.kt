@@ -36,7 +36,8 @@ import java.io.InputStream
 import org.jetbrains.kotlin.cli.jvm.index.JvmDependenciesIndex
 import org.jetbrains.kotlin.load.kotlin.*
 import com.intellij.openapi.project.Project
-import org.jetbrains.kotlin.descriptors.ModuleDescriptor
+import org.jetbrains.kotlin.analyzer.ModuleInfo
+import org.jetbrains.kotlin.metadata.deserialization.MetadataVersion
 
 class EclipseVirtualFileFinder(
         private val javaProject: IJavaProject,
@@ -54,6 +55,8 @@ class EclipseVirtualFileFinder(
     }
 
     override fun findSourceOrBinaryVirtualFile(classId: ClassId): VirtualFile? = findVirtualFileWithHeader(classId)
+
+    override fun findMetadataTopLevelClassesInPackage(packageFqName: FqName): Set<String>? = null
 
     override fun hasMetadataPackage(fqName: FqName): Boolean {
         var found = false
@@ -74,9 +77,9 @@ class EclipseVirtualFileFinder(
         // JvmDependenciesIndex requires the ClassId of the class which we're searching for, to cache the last request+result
         val classId = ClassId(packageFqName, Name.special("<builtins-metadata>"))
         
-        return index.findClass(classId, acceptedRootTypes = JavaRoot.OnlyBinary) { dir, _ ->
+        return index.findClasses(classId, acceptedRootTypes = JavaRoot.OnlyBinary) { dir, _ ->
             dir.findChild(fileName)?.check(VirtualFile::isValid)
-        }?.check { it in scope && it.isValid }?.inputStream
+        }.firstOrNull()?.check { it in scope && it.isValid }?.inputStream
     }
 
     override fun findVirtualFileWithHeader(classId: ClassId): VirtualFile? {
@@ -110,34 +113,31 @@ class EclipseVirtualFileFinder(
     }
     
     private fun findBinaryClass(classId: ClassId, fileName: String): VirtualFile? =
-            index.findClass(classId, acceptedRootTypes = JavaRoot.OnlyBinary) { dir, rootType ->
+            index.findClasses(classId, acceptedRootTypes = JavaRoot.OnlyBinary) { dir, _ ->
                 dir.findChild(fileName)?.check(VirtualFile::isValid)
-            }?.check { it in scope }
+            }.firstOrNull()?.check { it in scope }
 
-    override fun findKotlinClassOrContent(javaClass: JavaClass): KotlinClassFinder.Result? {
-        val fqName = javaClass.fqName ?: return null
-        if (fqName == null) return null
+    override fun findKotlinClassOrContent(javaClass: JavaClass, metadataVersion: MetadataVersion): KotlinClassFinder.Result? {
+        if (javaClass.fqName == null) return null
 
         val classId = EclipseJavaElementUtil.computeClassId((javaClass as EclipseJavaClassifier<*>).binding) ?: return null
-        if (classId == null) return null
 
-        var file = findVirtualFileWithHeader(classId)
-        if (file == null) return null
+        var file = findVirtualFileWithHeader(classId) ?: return null
 
         if (javaClass.outerClass != null) {
             // For nested classes we get a file of the containing class, to get the actual class file for A.B.C,
             // we take the file for A, take its parent directory, then in this directory we look for A$B$C.class
-            file = file.getParent().findChild("${classFileName(javaClass)}.class")
-            if (file != null) throw IllegalStateException("Virtual file not found for $javaClass")
+            file = file.parent.findChild("${classFileName(javaClass)}.class")
+                    ?: throw IllegalStateException("Virtual file not found for $javaClass")
         }
 
-        return KotlinBinaryClassCache.getKotlinBinaryClassOrClassFileContent(file!!)
+        return KotlinBinaryClassCache.getKotlinBinaryClassOrClassFileContent(file, metadataVersion)
     }
 }
 
 class EclipseVirtualFileFinderFactory(private val project: IJavaProject) : VirtualFileFinderFactory {
 
-	override fun create(_project: Project, module: ModuleDescriptor) =
+	override fun create(_project: Project, module: ModuleInfo): VirtualFileFinder =
 			EclipseVirtualFileFinder(project, GlobalSearchScope.allScope(_project))
 
     override fun create(scope: GlobalSearchScope): VirtualFileFinder = EclipseVirtualFileFinder(project, scope)

@@ -42,6 +42,8 @@ import org.jetbrains.kotlin.resolve.jvm.JvmCodeAnalyzerInitializer;
 import org.jetbrains.kotlin.resolve.lazy.KotlinCodeAnalyzer;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 
 public class EclipseJavaClassFinder extends AbstractJavaClassFinder {
@@ -65,6 +67,11 @@ public class EclipseJavaClassFinder extends AbstractJavaClassFinder {
         //trace, codeAnalyzer.getModuleDescriptor(), codeAnalyzer
     }
 
+    @Override
+    public boolean canComputeKnownClassNamesInPackage() {
+        return false;
+    }
+
     @Nullable
     @Override
     public JavaPackage findPackage(@NotNull FqName fqName, boolean b) {
@@ -80,6 +87,13 @@ public class EclipseJavaClassFinder extends AbstractJavaClassFinder {
     @Nullable
     public JavaClass findClass(@NotNull Request request) {
         return findClass(request.getClassId());
+    }
+
+    @Override
+    @NotNull
+    public List<JavaClass> findClasses(@NotNull Request request) {
+        JavaClass javaClass = findClass(request);
+        return javaClass != null ? Collections.singletonList(javaClass) : Collections.emptyList();
     }
 
     @Override

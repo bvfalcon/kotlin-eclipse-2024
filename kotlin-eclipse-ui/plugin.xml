@@ -162,6 +162,36 @@
    <extension
          point="org.eclipse.ui.editorActions">
       <editorContribution
+            id="org.jetbrains.kotlin.ui.KotlinFileEditor.OverrideIndicatorRulerActions"
+            targetID="org.jetbrains.kotlin.ui.editors.KotlinFileEditor">
+         <action
+               actionID="RulerClick"
+               class="org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorRulerAction"
+               id="org.jetbrains.kotlin.ui.editors.KotlinFileEditor.OverrideIndicatorRulerAction"
+               label="Open Overridden Declaration">
+         </action>
+      </editorContribution>
+      <editorContribution
+            id="org.jetbrains.kotlin.ui.KotlinScriptEditor.OverrideIndicatorRulerActions"
+            targetID="org.jetbrains.kotlin.ui.editors.KotlinScriptEditor">
+         <action
+               actionID="RulerClick"
+               class="org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorRulerAction"
+               id="org.jetbrains.kotlin.ui.editors.KotlinScriptEditor.OverrideIndicatorRulerAction"
+               label="Open Overridden Declaration">
+         </action>
+      </editorContribution>
+      <editorContribution
+            id="org.jetbrains.kotlin.ui.KotlinExternalReadOnlyEditor.OverrideIndicatorRulerActions"
+            targetID="org.jetbrains.kotlin.ui.editors.KotlinExternalReadOnlyEditor">
+         <action
+               actionID="RulerClick"
+               class="org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorRulerAction"
+               id="org.jetbrains.kotlin.ui.editors.KotlinExternalReadOnlyEditor.OverrideIndicatorRulerAction"
+               label="Open Overridden Declaration">
+         </action>
+      </editorContribution>
+      <editorContribution
             id="org.jetbrains.kotlin.ui.debug.KotlinFileEditor.BreakpointRulerActions"
             targetID="org.jetbrains.kotlin.ui.editors.KotlinFileEditor">
          <action
@@ -444,6 +474,19 @@
    <extension
          point="org.eclipse.ui.editors.markerAnnotationSpecification">
       <specification
+            annotationImageProvider="org.jetbrains.kotlin.ui.editors.annotations.KotlinOverrideIndicatorImageProvider"
+            annotationType="org.jetbrains.kotlin.ui.annotation.override"
+            colorPreferenceKey="org.jetbrains.kotlin.ui.annotation.override.color"
+            colorPreferenceValue="180,207,205"
+            label="Kotlin Override Indicator"
+            overviewRulerPreferenceKey="org.jetbrains.kotlin.ui.annotation.override.overview"
+            overviewRulerPreferenceValue="false"
+            textPreferenceKey="org.jetbrains.kotlin.ui.annotation.override.text"
+            textPreferenceValue="false"
+            verticalRulerPreferenceKey="org.jetbrains.kotlin.ui.annotation.override.ruler"
+            verticalRulerPreferenceValue="true">
+      </specification>
+      <specification
             annotationImageProvider="org.jetbrains.kotlin.ui.editors.annotations.KotlinAnnotationImageProvider"
             annotationType="org.jetbrains.kotlin.ui.annotation.error"
             colorPreferenceKey="org.jetbrains.kotlin.ui.annotation.error.color"
@@ -495,6 +538,8 @@
    </extension>
    <extension
          point="org.eclipse.ui.editors.annotationTypes">
+      <type name="org.jetbrains.kotlin.ui.annotation.override">
+      </type>
       <type
             markerSeverity="1"
             markerType="org.jetbrains.kotlin.ui.marker"
@@ -721,6 +766,39 @@
       </handler>
    </extension>
    <extension
+         point="org.eclipse.ui.menus">
+      <menuContribution
+            locationURI="popup:org.eclipse.ui.popup.any?after=group.reorganize">
+         <menu
+               id="org.jetbrains.kotlin.ui.explorer.refactor"
+               label="Refactor">
+            <dynamic
+                  class="org.jetbrains.kotlin.ui.refactorings.rename.KotlinExplorerRefactorItems"
+                  id="org.jetbrains.kotlin.ui.explorer.refactor.items">
+            </dynamic>
+            <visibleWhen
+                  checkEnabled="false">
+               <with
+                     variable="activeMenuSelection">
+                  <count
+                        value="1">
+                  </count>
+                  <iterate
+                        ifEmpty="false">
+                     <adapt
+                           type="org.eclipse.core.resources.IFile">
+                        <test
+                              property="org.eclipse.core.resources.extension"
+                              value="kt">
+                        </test>
+                     </adapt>
+                  </iterate>
+               </with>
+            </visibleWhen>
+         </menu>
+      </menuContribution>
+   </extension>
+   <extension
          point="org.eclipse.ltk.core.refactoring.renameParticipants">
       <renameParticipant
             class="org.jetbrains.kotlin.ui.refactorings.rename.KotlinTypeRenameParticipant"
@@ -769,6 +847,29 @@
          </enablement>
       </renameParticipant>
       <renameParticipant
+            class="org.jetbrains.kotlin.ui.refactorings.rename.KotlinPackageRenameParticipant"
+            id="org.jetbrains.kotlin.ui.refacotrings.renamePackage"
+            name="Kotlin Package Rename Participant">
+         <enablement>
+            <with
+                  variable="affectedNatures">
+               <iterate
+                     ifEmpty="false"
+                     operator="or">
+                  <equals
+                        value="org.jetbrains.kotlin.core.kotlinNature">
+                  </equals>
+               </iterate>
+            </with>
+            <with
+                  variable="element">
+               <instanceof
+                     value="org.eclipse.jdt.core.IPackageFragment">
+               </instanceof>
+            </with>
+         </enablement>
+      </renameParticipant>
+      <renameParticipant
             class="org.jetbrains.kotlin.ui.refactorings.rename.KotlinLocalRenameParticipant"
             id="org.jetbrains.kotlin.ui.refacotrings.renameLocalElement"
             name="Kotlin Local Rename Participant">
@@ -790,12 +891,6 @@
             </with>
          </enablement>
       </renameParticipant>
-   </extension>
-   <extension
-         point="org.eclipse.core.runtime.preferences">
-      <initializer
-            class="org.jetbrains.kotlin.preferences.KotlinPreferenceInitializer">
-      </initializer>
    </extension>
    <extension
          point="org.eclipse.ui.console.consolePatternMatchListeners">
@@ -843,6 +938,10 @@
    </extension>
    <extension
          point="org.jetbrains.kotlin.ui.editor.textHover">
+      <hover
+            class="org.jetbrains.kotlin.ui.editors.hover.KotlinDebugTextHover"
+            name="Hover showing values of variables while debugging">
+      </hover>
       <hover
             class="org.jetbrains.kotlin.ui.editors.hover.KotlinJavadocTextHover"
             name="Hover showing details of Kotlin element">

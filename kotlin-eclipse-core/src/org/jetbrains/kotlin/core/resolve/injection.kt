@@ -39,6 +39,7 @@ import org.jetbrains.kotlin.incremental.components.LookupTracker
 import org.jetbrains.kotlin.load.java.InternalFlexibleTypeTransformer
 import org.jetbrains.kotlin.load.java.JavaClassesTracker
 import org.jetbrains.kotlin.load.java.JavaModuleAnnotationsProvider
+import org.jetbrains.kotlin.load.java.JavaTypeEnhancementState
 import org.jetbrains.kotlin.load.java.components.SignaturePropagatorImpl
 import org.jetbrains.kotlin.load.java.components.TraceBasedErrorReporter
 import org.jetbrains.kotlin.load.java.lazy.JavaResolverSettings
@@ -115,7 +116,8 @@ fun createContainerForLazyResolveWithJava(
     javaProject?.let { useInstance(it) }
 
     //TODO???
-    useInstance(languageVersionSettings.getFlag(JvmAnalysisFlags.javaTypeEnhancementState))
+    useInstance(languageVersionSettings.getFlag(JvmAnalysisFlags.javaTypeEnhancementState)
+            ?: with(languageVersionSettings.languageVersion) { JavaTypeEnhancementState.getDefault(KotlinVersion(major, minor)) })
 
     if (useBuiltInsProvider) {
         //TODO???
@@ -132,7 +134,8 @@ fun createContainerForLazyResolveWithJava(
             //isReleaseCoroutines = languageVersionSettings.supportsFeature(LanguageFeature.ReleaseCoroutines),
             correctNullabilityForNotNullTypeParameter = false,
             typeEnhancementImprovementsInStrictMode = false,
-            ignoreNullabilityForErasedValueParameters = false
+            ignoreNullabilityForErasedValueParameters = false,
+            enhancePrimitiveArrays = false
         )
     )
 }.apply {

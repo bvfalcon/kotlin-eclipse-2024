@@ -2,9 +2,9 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: kotlin-eclipse-ui
 Bundle-SymbolicName: org.jetbrains.kotlin.ui;singleton:=true
-Bundle-Version: 1.8.10.qualifier
+Bundle-Version: 2.3.21.qualifier
 Bundle-Activator: org.jetbrains.kotlin.ui.Activator
-Bundle-Vendor: JetBrains
+Bundle-Vendor: Kaban77
 Require-Bundle: org.eclipse.ui,
  org.eclipse.core.runtime;bundle-version="[3.27.0,4.0.0)",
  org.jetbrains.kotlin.core,
@@ -58,7 +58,7 @@ Import-Package: com.google.common.collect,
  org.eclipse.ui.views.contentoutline,
  org.eclipse.ui.wizards.newresource,
  org.jetbrains.kotlin.idea.util
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Export-Package: org.jetbrains.kotlin.eclipse.ui.utils,
  org.jetbrains.kotlin.ui,
  org.jetbrains.kotlin.ui.builder,

@@ -8,7 +8,7 @@
 		<relativePath>../pom.xml</relativePath>
 		<groupId>kotlin.eclipse</groupId>
 		<artifactId>kotlin.eclipse.plugin</artifactId>
-		<version>1.8.10-SNAPSHOT</version>
+		<version>2.3.21-SNAPSHOT</version>
 	</parent>
 
 	<artifactId>org.jetbrains.kotlin.gradle.model</artifactId>
@@ -23,7 +23,8 @@
 				<artifactId>kotlin-maven-plugin</artifactId>
 				<version>${kotlin.version}</version>
 				<configuration>
-					<jvmTarget>17</jvmTarget>
+					<jvmTarget>25</jvmTarget>
+					<languageVersion>1.9</languageVersion>
 				</configuration>
 				<executions>
 					<execution>

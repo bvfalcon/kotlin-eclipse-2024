@@ -20,6 +20,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.search.GlobalSearchScope
 import org.eclipse.jdt.core.IJavaProject
+import org.jetbrains.kotlin.K1Deprecation
 import org.jetbrains.kotlin.analyzer.AnalysisResult
 import org.jetbrains.kotlin.builtins.jvm.JvmBuiltIns
 import org.jetbrains.kotlin.builtins.jvm.JvmBuiltInsPackageFragmentProvider
@@ -28,7 +29,6 @@ import org.jetbrains.kotlin.cli.jvm.compiler.TopDownAnalyzerFacadeForJVM
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.JvmTarget
-import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
 import org.jetbrains.kotlin.container.ComponentProvider
 import org.jetbrains.kotlin.context.ContextForNewModule
 import org.jetbrains.kotlin.context.MutableModuleContext
@@ -39,26 +39,30 @@ import org.jetbrains.kotlin.core.model.EclipseScriptDefinitionProvider
 import org.jetbrains.kotlin.core.model.KotlinCommonEnvironment
 import org.jetbrains.kotlin.core.model.KotlinEnvironment
 import org.jetbrains.kotlin.core.model.KotlinScriptEnvironment
+import org.jetbrains.kotlin.core.preferences.defaultLanguageVersionSettings
 import org.jetbrains.kotlin.core.preferences.languageVersionSettings
 import org.jetbrains.kotlin.core.utils.ProjectUtils
 import org.jetbrains.kotlin.core.utils.asResource
+import org.jetbrains.kotlin.descriptors.ClassDescriptor
 import org.jetbrains.kotlin.descriptors.PackageFragmentProvider
 import org.jetbrains.kotlin.descriptors.impl.CompositePackageFragmentProvider
 import org.jetbrains.kotlin.frontend.java.di.initJvmBuiltInsForTopDownAnalysis
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.incremental.components.LookupTracker
+import org.jetbrains.kotlin.load.java.lazy.ModuleClassResolver
+import org.jetbrains.kotlin.load.java.structure.JavaClass
+import org.jetbrains.kotlin.load.java.structure.impl.VirtualFileBoundJavaClass
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.resolve.*
 import org.jetbrains.kotlin.resolve.jvm.JavaDescriptorResolver
 import org.jetbrains.kotlin.resolve.jvm.extensions.PackageFragmentProviderExtension
 import org.jetbrains.kotlin.resolve.jvm.modules.JavaModuleResolver
+import org.jetbrains.kotlin.resolve.jvm.platform.JvmPlatformAnalyzerServices
 import org.jetbrains.kotlin.resolve.jvm.platform.JvmPlatformConfigurator
 import org.jetbrains.kotlin.resolve.lazy.KotlinCodeAnalyzer
 import org.jetbrains.kotlin.resolve.lazy.declarations.DeclarationProviderFactory
 import org.jetbrains.kotlin.resolve.lazy.declarations.FileBasedDeclarationProviderFactory
-import org.jetbrains.kotlin.resolve.scopes.DescriptorKindFilter
-import org.jetbrains.kotlin.resolve.scopes.MemberScope
 import org.jetbrains.kotlin.scripting.resolve.KtFileScriptSource
 import org.jetbrains.kotlin.scripting.resolve.refineScriptCompilationConfiguration
 import org.jetbrains.kotlin.storage.StorageManager
@@ -74,6 +78,18 @@ data class AnalysisResultWithProvider(val analysisResult: AnalysisResult, val co
     }
 }
 
+private class SourceOrBinaryModuleClassResolver(private val sourceScope: GlobalSearchScope) : ModuleClassResolver {
+    lateinit var compiledCodeResolver: JavaDescriptorResolver
+    lateinit var sourceCodeResolver: JavaDescriptorResolver
+
+    override fun resolveClass(javaClass: JavaClass): ClassDescriptor? {
+        val isSource = javaClass is VirtualFileBoundJavaClass && javaClass.isFromSourceCodeInScope(sourceScope)
+        return (if (isSource) sourceCodeResolver else compiledCodeResolver).resolveClass(javaClass)
+    }
+}
+
+@OptIn(K1Deprecation::class)
+@Suppress("DEPRECATION_ERROR") // K1 is deprecated in the compiler
 object EclipseAnalyzerFacadeForJVM {
     fun analyzeSources(
         environment: KotlinEnvironment,
@@ -149,34 +165,18 @@ object EclipseAnalyzerFacadeForJVM {
             tempRefinedConfig?.get(PropertiesCollection.Key("defaultImports", emptyList<String>())) ?: emptyList()
         val tempImports = ArrayList(tempDefaultImports)
 
+        val jvmImports = JvmPlatformAnalyzerServices.defaultImportsProvider
         val analyzerService = object : PlatformDependentAnalyzerServices() {
-
-            override val defaultLowPriorityImports: List<ImportPath> = listOf(ImportPath.fromString("java.lang.*"))
 
             override val platformConfigurator: PlatformConfigurator = JvmPlatformConfigurator
 
-            override fun computePlatformSpecificDefaultImports(
-                storageManager: StorageManager,
-                result: MutableList<ImportPath>
-            ) {
-                result.add(ImportPath.fromString("kotlin.jvm.*"))
-                tempImports.map(ImportPath::fromString).toCollection(result)
+            override val defaultImportsProvider = object : DefaultImportsProvider() {
+                // Not evaluated here, because more imports are added below
+                override val platformSpecificDefaultImports: List<ImportPath>
+                    get() = jvmImports.platformSpecificDefaultImports + tempImports.map(ImportPath::fromString)
 
-                fun addAllClassifiersFromScope(scope: MemberScope) {
-                    for (descriptor in scope.getContributedDescriptors(
-                        DescriptorKindFilter.CLASSIFIERS,
-                        MemberScope.ALL_NAME_FILTER
-                    )) {
-                        result.add(ImportPath(DescriptorUtils.getFqNameSafe(descriptor), false))
-                    }
-                }
-
-                for (builtInPackage in JvmBuiltIns(
-                    storageManager,
-                    JvmBuiltIns.Kind.FROM_CLASS_LOADER
-                ).builtInPackagesImportedByDefault) {
-                    addAllClassifiersFromScope(builtInPackage.memberScope)
-                }
+                override val defaultLowPriorityImports: List<ImportPath>
+                    get() = jvmImports.defaultLowPriorityImports
             }
         }
 
@@ -227,18 +227,14 @@ object EclipseAnalyzerFacadeForJVM {
         val module = moduleContext.module
 
         val providerFactory = FileBasedDeclarationProviderFactory(moduleContext.storageManager, allFiles)
-        val trace = CliBindingTrace()
+        val trace = CliBindingTrace(project)
 
         val sourceScope = TopDownAnalyzerFacadeForJVM.newModuleSearchScope(project, filesToAnalyze)
-        val moduleClassResolver = TopDownAnalyzerFacadeForJVM.SourceOrBinaryModuleClassResolver(sourceScope)
+        val moduleClassResolver = SourceOrBinaryModuleClassResolver(sourceScope)
 
         val languageVersionSettings =
             javaProject?.project?.let { KotlinEnvironment.getEnvironment(it).compilerProperties.languageVersionSettings }
-                ?: LanguageVersionSettingsImpl(
-                    LanguageVersionSettingsImpl.DEFAULT.languageVersion,
-                    LanguageVersionSettingsImpl.DEFAULT.apiVersion
-                )
-
+                ?: defaultLanguageVersionSettings
 
         val optionalBuiltInsModule = JvmBuiltIns(storageManager, JvmBuiltIns.Kind.FROM_CLASS_LOADER)
             .apply { initialize(module, true) }
@@ -330,7 +326,7 @@ object EclipseAnalyzerFacadeForJVM {
 //          Editor will break if we do not catch this exception
 //          and will not be able to save content without reopening it.
 //          In IDEA this exception throws only in CLI
-            KotlinLogger.logError(e)
+            if (!project.isDisposed) KotlinLogger.logError(e)
         }
 
         return AnalysisResultWithProvider(

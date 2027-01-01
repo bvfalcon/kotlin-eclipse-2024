@@ -4,19 +4,15 @@ import org.eclipse.core.resources.IFile
 import org.eclipse.core.resources.IProject
 import org.eclipse.core.resources.IResourceDelta
 import org.eclipse.core.resources.ResourcesPlugin
-import org.eclipse.core.runtime.Status
-import org.eclipse.core.runtime.jobs.Job
 import org.eclipse.jdt.core.IJavaProject
 import org.eclipse.ui.PlatformUI
 import org.jetbrains.kotlin.core.asJava.KotlinLightClassGeneration
 import org.jetbrains.kotlin.core.builder.KotlinPsiManager
 import org.jetbrains.kotlin.core.model.KotlinScriptEnvironment
-import org.jetbrains.kotlin.core.model.runJob
 import org.jetbrains.kotlin.core.resolve.KotlinAnalyzer
 import org.jetbrains.kotlin.core.resolve.lang.java.structure.EclipseJavaElementUtil
 import org.jetbrains.kotlin.eclipse.ui.utils.EditorUtil
 import org.jetbrains.kotlin.resolve.diagnostics.Diagnostics
-import org.jetbrains.kotlin.ui.KotlinPluginUpdater
 import org.jetbrains.kotlin.ui.editors.KotlinFileEditor
 import org.jetbrains.kotlin.ui.editors.annotations.AnnotationManager
 import org.jetbrains.kotlin.ui.editors.annotations.DiagnosticAnnotation
@@ -44,12 +40,16 @@ abstract class BaseKotlinBuilderElement {
         commitFiles(existingFiles)
 
         clearProblemAnnotationsFromOpenEditorsExcept(emptyList())
-        clearMarkersFromFiles(existingFiles)
+        val hasProjectCompiler = ProjectCompilerCheck.isUsedFor(javaProject.project)
+        if (!hasProjectCompiler) clearMarkersFromFiles(existingFiles)
+
+        // Java builder runs right after this one and has to see Kotlin classes, so don't wait for the analysis job
+        KotlinLightClassGeneration.updateLightClasses(javaProject.project, kotlinFiles)
 
         runCancellableAnalysisFor(javaProject) { analysisResult ->
             updateLineMarkers(analysisResult.bindingContext.diagnostics, existingFiles)
-            KotlinLightClassGeneration.updateLightClasses(javaProject.project, kotlinFiles)
         }
+        if (hasProjectCompiler) ProjectCompilerCheck.schedule(javaProject.project)
     }
 
     protected fun commitFiles(files: Collection<IFile>) {
@@ -75,6 +75,10 @@ abstract class BaseKotlinBuilderElement {
     }
 
     protected fun updateLineMarkers(diagnostics: Diagnostics, affectedFiles: List<IFile>) {
+        // Markers of a project with its own compiler are created by ProjectCompilerCheck
+        val project = affectedFiles.firstOrNull()?.project ?: return
+        if (ProjectCompilerCheck.isUsedFor(project)) return
+
         clearMarkersFromFiles(affectedFiles)
         addMarkersToProject(DiagnosticAnnotationUtil.INSTANCE.handleDiagnostics(diagnostics), affectedFiles)
     }
@@ -97,13 +101,6 @@ abstract class BaseKotlinBuilderElement {
         commitFiles(existingAffectedFiles)
 
         KotlinLightClassGeneration.updateLightClasses(javaProject.project, kotlinAffectedFiles)
-        if (kotlinAffectedFiles.isNotEmpty()) {
-
-            runJob("Checking for update", Job.DECORATE) {
-                KotlinPluginUpdater.kotlinFileEdited()
-                Status.OK_STATUS
-            }
-        }
 
         val ktFiles = existingAffectedFiles.map { KotlinPsiManager.getParsedFile(it) }
 
@@ -122,6 +119,7 @@ abstract class BaseKotlinBuilderElement {
                     (projectFiles - existingAffectedFiles.toSet()).toList()
             )
         }
+        if (ProjectCompilerCheck.isUsedFor(javaProject.project)) ProjectCompilerCheck.schedule(javaProject.project)
     }
 }
 

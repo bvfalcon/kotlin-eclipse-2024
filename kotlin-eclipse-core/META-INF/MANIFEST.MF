@@ -2,9 +2,9 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: kotlin-eclipse-core
 Bundle-SymbolicName: org.jetbrains.kotlin.core;singleton:=true
-Bundle-Version: 1.8.10.qualifier
+Bundle-Version: 2.3.21.qualifier
 Bundle-Activator: org.jetbrains.kotlin.core.Activator
-Bundle-Vendor: JetBrains
+Bundle-Vendor: Kaban77
 Require-Bundle: org.jetbrains.kotlin.bundled-compiler,
  org.eclipse.core.runtime;bundle-version="[3.27.0,4.0.0)",
  org.eclipse.jdt.core,
@@ -54,4 +54,4 @@ Export-Package: org.jetbrains.kotlin.core,
  org.jetbrains.kotlin.core.resolve.lang.kotlin,
  org.jetbrains.kotlin.core.script,
  org.jetbrains.kotlin.core.utils
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-25

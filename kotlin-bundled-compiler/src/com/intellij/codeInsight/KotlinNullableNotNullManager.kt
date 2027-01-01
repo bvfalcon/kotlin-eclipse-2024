@@ -21,6 +21,7 @@ import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiModifierListOwner
 import org.jetbrains.annotations.Nullable
+import java.util.Optional
 
 
 // Dummy implementation. Will be changed to something more useful, when KE-277 is fixed.
@@ -52,17 +53,24 @@ class KotlinNullableNotNullManager(project: Project) : NullableNotNullManager(pr
         return "NotNullable"
     }
 
-    override fun getDefaultNullables(): MutableList<String> {
-        return mutableListOf(defaultNullable)
+    override fun getAnnotationNullability(name: String): Optional<Nullability> = when (name) {
+        in _nullables -> Optional.of(Nullability.NULLABLE)
+        in _notNulls -> Optional.of(Nullability.NOT_NULL)
+        else -> Optional.empty()
     }
 
-    override fun getDefaultNotNulls(): MutableList<String> {
-        return mutableListOf(defaultNotNull)
-    }
+    override fun isTypeUseAnnotationLocationRestricted(name: String): Boolean = false
 
-    override fun getAllDefaultAnnotations(): MutableList<String> {
-        return (defaultNullables + defaultNotNulls).toMutableList()
-    }
+    override fun canAnnotateLocals(name: String): Boolean = true
+
+    override fun findEffectiveNullabilityInfo(owner: PsiModifierListOwner): NullabilityAnnotationInfo? = null
+
+    override fun getAllNullabilityAnnotationsWithNickNames(): NullabilityAnnotationDataHolder =
+        object : NullabilityAnnotationDataHolder {
+            override fun qualifiedNames(): Set<String> = (_nullables + _notNulls).toSet()
+
+            override fun getNullability(annotation: String): Nullability? = getAnnotationNullability(annotation).orElse(null)
+        }
 
     override fun setNotNulls(vararg annotations: String) {
         _notNulls.clear()

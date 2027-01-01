@@ -1,0 +1,15 @@
+Kotlin for Eclipse IDE (community fork)
+
+Copyright 2000-2022 JetBrains s.r.o. and contributors
+Modifications by the contributors of https://github.com/bvfalcon/kotlin-eclipse-2024
+and https://github.com/Kaban77/kotlin-eclipse
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This is a modified version of https://github.com/JetBrains/kotlin-eclipse. It is not
+affiliated with or endorsed by JetBrains.
+
+The distribution includes third-party software under their own licenses, among it:
+ - the Kotlin compiler, standard library and parts of the IntelliJ platform (Apache License 2.0)
+ - AspectJ weaver and runtime (Eclipse Public License 2.0)
+ - Eclipse Equinox Weaving (Eclipse Public License)

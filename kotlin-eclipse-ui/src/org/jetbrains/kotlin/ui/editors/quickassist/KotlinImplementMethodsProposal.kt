@@ -16,6 +16,13 @@
  *******************************************************************************/
 package org.jetbrains.kotlin.ui.editors.quickassist
 
+import org.jetbrains.kotlin.descriptors.ClassifierDescriptor
+import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
+import org.jetbrains.kotlin.descriptors.TypeParameterDescriptor
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.resolve.descriptorUtil.fqNameSafe
+import org.jetbrains.kotlin.types.KotlinType
+import org.jetbrains.kotlin.ui.editors.quickfix.placeStrImports
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiWhiteSpace
@@ -38,6 +45,11 @@ import java.util.*
 
 private const val DEFAULT_EXCEPTION_CALL = "TODO()"
 private const val DEFAULT_PROPERTY_BODY = "TODO()"
+
+private val DEFAULT_IMPORTED_PACKAGES = setOf(
+    "kotlin", "kotlin.annotation", "kotlin.collections", "kotlin.comparisons", "kotlin.io",
+    "kotlin.ranges", "kotlin.sequences", "kotlin.text", "kotlin.jvm", "java.lang"
+)
 
 public class KotlinImplementMethodsProposal(
         editor: KotlinEditor,
@@ -102,6 +114,42 @@ public class KotlinImplementMethodsProposal(
                 psiFactory,
                 file.name,
                 file.project.codeStyle)
+
+        placeStrImports(missingImports(selectedElements, classOrObject.containingKtFile), file, document)
+    }
+
+    // The members are rendered with short names, so their types have to be imported
+    private fun missingImports(members: Set<CallableMemberDescriptor>, ktFile: KtFile): List<String> {
+        val classes = linkedSetOf<ClassifierDescriptor>()
+
+        fun collect(type: KotlinType) {
+            type.constructor.declarationDescriptor?.let { if (it !is TypeParameterDescriptor) classes.add(it) }
+            type.arguments.filterNot { it.isStarProjection }.forEach { collect(it.type) }
+        }
+
+        for (member in members) {
+            member.returnType?.let(::collect)
+            member.extensionReceiverParameter?.type?.let(::collect)
+            member.valueParameters.forEach { collect(it.varargElementType ?: it.type) }
+        }
+
+        val imported = ktFile.importDirectives.mapNotNull { it.importPath }
+
+        return classes
+            // A nested class is written together with the outer one, which is what gets imported
+            .map { generateSequence<DeclarationDescriptor>(it) { child -> child.containingDeclaration }
+                .filterIsInstance<ClassifierDescriptor>().last().fqNameSafe }
+            .distinct()
+            .filter { name ->
+                val packageName = name.parent()
+                !packageName.isRoot && packageName != ktFile.packageFqName
+                        && packageName.asString() !in DEFAULT_IMPORTED_PACKAGES
+                        && imported.none {
+                            if (it.isAllUnder) it.fqName == packageName else it.importedName == name.shortName()
+                        }
+            }
+            .map { it.asString() }
+            .sorted()
     }
 
     private fun removeWhitespaceAfterLBrace(body: KtClassBody, document: IDocument, editor: KotlinEditor) {

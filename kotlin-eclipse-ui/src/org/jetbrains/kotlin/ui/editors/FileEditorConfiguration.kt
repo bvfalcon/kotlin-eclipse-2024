@@ -16,10 +16,17 @@
  *******************************************************************************/
 package org.jetbrains.kotlin.ui.editors
 
+import org.jetbrains.kotlin.ui.editors.completion.KotlinCompletionUtils
+import org.eclipse.jface.text.contentassist.ICompletionProposal
+import org.eclipse.jface.text.contentassist.ICompletionListenerExtension
+import org.eclipse.jface.text.contentassist.ICompletionListener
+import org.eclipse.jface.text.contentassist.ContentAssistEvent
 import org.eclipse.jdt.ui.PreferenceConstants
 import org.eclipse.jdt.ui.text.IColorManager
+import org.eclipse.jdt.ui.text.IJavaPartitions
 import org.eclipse.jface.preference.IPreferenceStore
 import org.eclipse.jface.preference.PreferenceConverter
+import org.eclipse.jface.text.IAutoEditStrategy
 import org.eclipse.jface.text.IDocument
 import org.eclipse.jface.text.contentassist.ContentAssistant
 import org.eclipse.jface.text.contentassist.IContentAssistant
@@ -47,8 +54,12 @@ class FileEditorConfiguration(colorManager: IColorManager,
         return MonoReconciler(reconcilingStrategy, false)
     }
 
-    override fun getAutoEditStrategies(sourceViewer: ISourceViewer, contentType: String) =
-            arrayOf(KotlinAutoIndentStrategy(fileEditor))
+    override fun getAutoEditStrategies(sourceViewer: ISourceViewer, contentType: String): Array<IAutoEditStrategy> =
+            when (contentType) {
+                IDocument.DEFAULT_CONTENT_TYPE, IJavaPartitions.JAVA_DOC, IJavaPartitions.JAVA_MULTI_LINE_COMMENT ->
+                    arrayOf(KDocAutoEditStrategy(fileEditor), KotlinAutoIndentStrategy(fileEditor))
+                else -> arrayOf(KotlinAutoIndentStrategy(fileEditor))
+            }
 
     override fun getContentAssistant(sourceViewer: ISourceViewer): IContentAssistant = ContentAssistant(true).apply {
         KotlinCompletionProcessor.createKotlinCompletionProcessors(fileEditor, this).forEach {
@@ -56,6 +67,8 @@ class FileEditorConfiguration(colorManager: IColorManager,
         }
 
         addContentAssistProcessor(KotlinContextInfoContentAssistProcessor(fileEditor), IDocument.DEFAULT_CONTENT_TYPE)
+
+        addCompletionListener(AutomaticRequestListener)
 
         val autoActivation = fPreferenceStore.getBoolean(PreferenceConstants.CODEASSIST_AUTOACTIVATION)
         enableAutoActivation(autoActivation)
@@ -79,8 +92,26 @@ class FileEditorConfiguration(colorManager: IColorManager,
         
         enableColoredLabels(true)
         
-        setShowEmptyList(true)
+        // Automatic proposals must not show an empty window while something new is typed
+        setShowEmptyList(false)
     }
+}
+
+private object AutomaticRequestListener : ICompletionListener, ICompletionListenerExtension {
+    override fun assistSessionStarted(event: ContentAssistEvent) {
+        KotlinCompletionUtils.automaticRequest = event.isAutoActivated
+    }
+
+    // The user asks for more proposals in the window opened by itself
+    override fun assistSessionRestarted(event: ContentAssistEvent) {
+        KotlinCompletionUtils.automaticRequest = false
+    }
+
+    override fun assistSessionEnded(event: ContentAssistEvent) {
+        KotlinCompletionUtils.automaticRequest = false
+    }
+
+    override fun selectionChanged(proposal: ICompletionProposal?, smartToggle: Boolean) {}
 }
 
 fun getColor(store: IPreferenceStore, key: String, manager: IColorManager): Color {

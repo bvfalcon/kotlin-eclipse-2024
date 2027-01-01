@@ -39,7 +39,7 @@ class ProjectScriptTemplateContribution : ScriptTemplateContribution() {
 
         val projectClasspath = projectClasspathForScript(file)
         val allClasspath = (projectClasspath + definitionClasspath)
-            .joinToString(separator = ":") { it.absolutePath }
+            .joinToString(separator = File.pathSeparator) { it.absolutePath }
 
         return mapOf("eclipseProjectClasspath" to allClasspath)
     }

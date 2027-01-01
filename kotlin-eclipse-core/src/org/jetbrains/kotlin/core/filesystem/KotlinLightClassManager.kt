@@ -1,6 +1,5 @@
 package org.jetbrains.kotlin.core.filesystem
 
-import com.intellij.openapi.components.ServiceManager
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
@@ -38,9 +37,14 @@ class KotlinLightClassManager(private val project: IProject) {
         return if (lightClass != null) lightClass as ByteArray? else null
     }
 
-    @Synchronized
-    fun cacheLightClass(file: File, lightClass: ByteArray) {
-        cachedLightClasses.put(file, lightClass)
+    /** Stores the classes from [folder] which are made of [jetFiles] only. */
+    fun cacheLightClasses(folder: File, lightClasses: Map<String, ByteArray>, jetFiles: List<KtFile>) {
+        for ((name, content) in lightClasses) {
+            val file = File(folder, name)
+            if (getSourceFiles(file) == jetFiles) {
+                synchronized(this) { cachedLightClasses.put(file, content) }
+            }
+        }
     }
 
     @Synchronized
@@ -176,6 +180,9 @@ class KotlinLightClassManager(private val project: IProject) {
         val lightClasses = ArrayList<KtClassOrObject>()
         ktFile.acceptChildren(object : KtVisitorVoid() {
             override fun visitClassOrObject(classOrObject: KtClassOrObject) {
+                // There are no separate classes for enum entries which could be used from Java
+                if (classOrObject is KtEnumEntry) return
+
                 lightClasses.add(classOrObject)
                 super.visitClassOrObject(classOrObject)
             }
@@ -242,7 +249,7 @@ class KotlinLightClassManager(private val project: IProject) {
         private const val WORKSPACE_JOB_ID = "updateLightClassesJob"
         fun getInstance(project: IProject): KotlinLightClassManager {
             val ideaProject: Project = getEnvironment(project).project
-            return ServiceManager.getService(ideaProject, KotlinLightClassManager::class.java)
+            return ideaProject.getService(KotlinLightClassManager::class.java)
         }
 
         fun getInternalName(classOrObject: KtClassOrObject): String? {

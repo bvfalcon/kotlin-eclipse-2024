@@ -16,23 +16,21 @@
  *******************************************************************************/
 package org.jetbrains.kotlin.ui.editors.hover
 
+import org.jetbrains.kotlin.types.KotlinType
+import org.jetbrains.kotlin.descriptors.PackageFragmentDescriptor
+import org.jetbrains.kotlin.renderer.DescriptorRenderer
+import org.jetbrains.kotlin.descriptors.PropertyDescriptor
 import org.eclipse.jdt.internal.ui.JavaPlugin
 import org.eclipse.jdt.internal.ui.JavaPluginImages
 import org.eclipse.jdt.internal.ui.text.java.hover.JavadocHover
 import org.eclipse.jdt.internal.ui.text.java.hover.JavadocHover.loadStyleSheet
 import org.eclipse.jdt.internal.ui.text.javadoc.JavadocContentAccess2
-import org.eclipse.jface.action.ToolBarManager
-import org.eclipse.jface.internal.text.html.BrowserInformationControl
 import org.eclipse.jface.internal.text.html.BrowserInformationControlInput
 import org.eclipse.jface.internal.text.html.HTMLPrinter
 import org.eclipse.jface.resource.ColorRegistry
 import org.eclipse.jface.resource.JFaceResources
-import org.eclipse.jface.text.DefaultInformationControl
-import org.eclipse.jface.text.IInformationControl
 import org.eclipse.jface.text.IInformationControlCreator
-import org.eclipse.jface.text.ITextHoverExtension
 import org.eclipse.swt.graphics.RGB
-import org.eclipse.swt.widgets.Shell
 import org.jetbrains.kotlin.core.model.KotlinAnalysisFileCache
 import org.jetbrains.kotlin.core.references.getReferenceExpression
 import org.jetbrains.kotlin.core.references.resolveToSourceDeclaration
@@ -49,7 +47,6 @@ import org.jetbrains.kotlin.descriptors.DeclarationDescriptorWithVisibility
 import org.jetbrains.kotlin.descriptors.FunctionDescriptor
 import org.jetbrains.kotlin.descriptors.ValueDescriptor
 import org.jetbrains.kotlin.idea.kdoc.findKDoc
-import org.jetbrains.kotlin.load.java.lazy.descriptors.LazyJavaPackageFragment
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtFile
@@ -57,45 +54,30 @@ import org.jetbrains.kotlin.resolve.BindingContext.REFERENCE_TARGET
 import org.jetbrains.kotlin.resolve.descriptorUtil.fqNameSafe
 import org.jetbrains.kotlin.resolve.descriptorUtil.isExtension
 import org.jetbrains.kotlin.resolve.descriptorUtil.isExtensionProperty
-import org.jetbrains.kotlin.resolve.lazy.descriptors.LazyClassDescriptor
 import org.jetbrains.kotlin.ui.editors.KotlinEditor
 import org.jetbrains.kotlin.ui.editors.navigation.findDeclarationInParsedFile
 import org.jetbrains.kotlin.ui.editors.navigation.getSourceFileForElement
 import org.jetbrains.kotlin.ui.editors.quickassist.resolveToDescriptor
 import java.net.URL
 
-class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlInput>, ITextHoverExtension {
+class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlInput> {
 
-    class KotlinInformationControlCreator : IInformationControlCreator {
-
-        private companion object {
-            const val FONT = "org.eclipse.jdt.ui.javadocfont"
-        }
-
-        override fun createInformationControl(parent: Shell?): IInformationControl =
-            if (BrowserInformationControl.isAvailable(parent)) {
-                BrowserInformationControl(parent, FONT, ToolBarManager())
-            } else {
-                DefaultInformationControl(parent, true)
-            }
-    }
-
-    private val fHoverControlCreator: JavadocHover.HoverControlCreator by lazy {
-        JavadocHover.HoverControlCreator(KotlinInformationControlCreator())
-    }
+    private var hoverControlCreator: IInformationControlCreator? = null
 
     override val hoverPriority: Int
         get() = 2
-
-    override fun getHoverControlCreator(): IInformationControlCreator = fHoverControlCreator
 
     override fun getHoverInfo(hoverData: HoverData): BrowserInformationControlInput? =
         KotlinAnnotationBrowserInformationControlInput(hoverData.hoverElement)
 
     override fun isAvailable(hoverData: HoverData): Boolean = true
 
+    // As in the Java editor: the hover turns into a control which can be focused, scrolled and resized when the
+    // mouse is moved into it. The creator is kept, so that the control can be reused
     override fun getHoverControlCreator(editor: KotlinEditor): IInformationControlCreator? =
-        JavadocHover.PresenterControlCreator(editor.javaEditor.site)
+        hoverControlCreator ?: JavadocHover.HoverControlCreator(
+            JavadocHover.PresenterControlCreator(editor.javaEditor.site)
+        ).also { hoverControlCreator = it }
 
     private class KotlinAnnotationBrowserInformationControlInput(
         val element: KtElement,
@@ -130,11 +112,12 @@ class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlIn
                 val builder = StringBuilder()
                 HTMLPrinter.insertPageProlog(builder, 0, fgRGB, bgRGB, javadocStyleSheet)
                 builder.append(wrappedHeader(header))
-                val content: String? = descriptor.findKDoc()?.contentTag?.getContent()
-                        ?: getSourceFileForElement(element, descriptor)?.findDeclarationForDescriptor(descriptor)?.docComment?.getDefaultSection()?.getContent()
-                    ?: element.getJavadocIfAvailable()
+                val content: String? = descriptor.findKDoc()?.let { KDocHtmlRenderer.render(it.contentTag, it.sections) }
+                    ?: getSourceFileForElement(element, descriptor)?.findDeclarationForDescriptor(descriptor)?.docComment
+                        ?.let { KDocHtmlRenderer.render(it.getDefaultSection(), it.getAllSections()) }
+                    ?: element.getJavadocIfAvailable()?.let { "<p>$it</p>" }
                 content?.let {
-                    builder.append("<body><br><p>$it</p></body>")
+                    builder.append("<body><br>$it</body>")
                 }
                 HTMLPrinter.addPageEpilog(builder)
                 builder.toString()
@@ -158,15 +141,44 @@ class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlIn
 
         private val DeclarationDescriptor.header: String?
             get() = when (this) {
-                is ValueDescriptor ->
-                    "${img(getImage(this))} ${if (isExtensionProperty) "${extensionReceiverParameter?.type}." else ""}$name: $type ${definedIn()}"
-                is FunctionDescriptor ->
-                    "${img(getImage(this))} fun ${if (isExtension) "${extensionReceiverParameter?.type}." else ""}$name: (" +
-                            valueParameters.joinToString(separator = ", ") { param -> "${param.name}: ${param.type}" } +
-                            ") -> $returnType ${definedIn()}"
-                is ClassDescriptor ->
-                    "${img(getImage(this))}  $kindString $name ${definedIn()}"
+                is ValueDescriptor -> {
+                    val receiver = if (isExtensionProperty) "${extensionReceiverParameter?.type?.render()}." else ""
+                    header(this, "$receiver$name: ${type.render()}")
+                }
+                is FunctionDescriptor -> {
+                    val receiver = if (isExtension) "${extensionReceiverParameter?.type?.render()}." else ""
+                    val parameters = valueParameters.joinToString { "${it.name}: ${it.type.render()}" }
+                    header(this, "fun $receiver$name: ($parameters) -> ${returnType?.render()}")
+                }
+                is ClassDescriptor -> header(this, "$kindString $name")
                 else -> null
+            }
+
+        private fun DeclarationDescriptor.header(visible: DeclarationDescriptorWithVisibility, signature: String) =
+            "${img(getImage(visible))} $annotationsHeader${escape("$signature ${definedIn()}")}"
+
+        // Annotations of types belong to the compiler and only hide the types themselves
+        private fun KotlinType.render() =
+            DescriptorRenderer.SHORT_NAMES_IN_TYPES.withOptions { annotationFilter = { false } }.renderType(this)
+
+        // Otherwise type arguments are taken for HTML tags and disappear
+        private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+        // As in the Java editor, annotations are shown line by line above the declaration
+        private val DeclarationDescriptor.annotationsHeader: String
+            get() {
+                // Annotations of a property can belong to its field or getter
+                val targets = listOfNotNull(
+                    annotations,
+                    (this as? PropertyDescriptor)?.backingField?.annotations,
+                    (this as? PropertyDescriptor)?.getter?.annotations
+                )
+
+                return targets.flatMap { it }
+                    .filter { it.fqName?.asString() != "kotlin.Metadata" }
+                    .map { DescriptorRenderer.SHORT_NAMES_IN_TYPES.renderAnnotation(it) }
+                    .distinct()
+                    .joinToString("") { escape(it) + "<br>" }
             }
 
         private fun DeclarationDescriptorWithVisibility.getImage() =
@@ -193,9 +205,9 @@ class KotlinJavadocTextHover : KotlinEditorTextHover<BrowserInformationControlIn
         private fun DeclarationDescriptor.definedIn() = with(containingDeclaration) {
             "defined in " + when (this) {
                 is FunctionDescriptor -> "fun $fqNameSafe"
-                is LazyJavaPackageFragment -> "package $fqName"
-                is LazyClassDescriptor -> "$kindString $name"
-                else -> this
+                is PackageFragmentDescriptor -> "package ${fqName.asString().ifEmpty { "<root>" }}"
+                is ClassDescriptor -> "$kindString $name"
+                else -> this?.name
             }
         }
 

@@ -33,8 +33,6 @@ import org.eclipse.core.runtime.Path
 import org.eclipse.core.runtime.Status
 import org.eclipse.jdt.internal.compiler.util.Util
 import org.jetbrains.kotlin.core.asJava.KotlinLightClassGeneration
-import org.jetbrains.kotlin.core.model.KotlinAnalysisProjectCache
-import org.jetbrains.kotlin.core.resolve.KotlinAnalyzer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -49,32 +47,34 @@ public class KotlinFileStore(file: File) : LocalFile(file) {
             throw CoreException(Status.CANCEL_STATUS)
         }
         
-        val lightClass = KotlinLightClassManager.getInstance(project).getCachedLightClass(file)
-        if (lightClass != null) {
-            return ByteArrayInputStream(lightClass)
-        }
+        // The environment is replaced when settings of the project change, and then classes are to be generated anew
+        repeat(2) {
+            val lightClassManager = KotlinLightClassManager.getInstance(project)
+            lightClassManager.getCachedLightClass(file)?.let { return ByteArrayInputStream(it) }
 
-        val jetFiles = KotlinLightClassManager.getInstance(project).getSourceFiles(file)
-        if (jetFiles.isNotEmpty()) {
-            val analysisResult = KotlinAnalyzer.analyzeFiles(jetFiles).analysisResult
+            val jetFiles = lightClassManager.getSourceFiles(file)
+            if (jetFiles.isEmpty()) throw CoreException(Status.CANCEL_STATUS)
 
-            val requestedClassName = Path(file.getAbsolutePath()).lastSegment()
-            val state = KotlinLightClassGeneration.buildLightClasses(analysisResult, project, jetFiles, requestedClassName)
-            val generatedClass = state.factory.asList().find {
-                val generatedClassName = Path(it.relativePath).lastSegment()
-                requestedClassName == generatedClassName
+            val generatedClasses = try {
+                KotlinLightClassGeneration.buildLightClasses(project, jetFiles)
+            } catch (e: Exception) {
+                if (jetFiles.first().project.isDisposed) return@repeat
+                throw e
             }
+            if (jetFiles.first().project.isDisposed) return@repeat
 
-            if (generatedClass != null) {
-                val byteArray = generatedClass.asByteArray()
-                
-                KotlinLightClassManager.getInstance(project).cacheLightClass(file, byteArray)
-                return ByteArrayInputStream(byteArray)
-            }
+            lightClassManager.cacheLightClasses(file.parentFile, generatedClasses, jetFiles)
+            generatedClasses[file.name]?.let { return ByteArrayInputStream(it) }
+            throw CoreException(Status.CANCEL_STATUS)
         }
 
         throw CoreException(Status.CANCEL_STATUS)
     }
+
+    // LocalFile reads the bytes straight from the disk, where light classes don't exist.
+    // JDT gets class files through this method, so without it Java code can't see Kotlin classes.
+    override public fun readAllBytes(options: Int, monitor: IProgressMonitor?): ByteArray =
+            openInputStream(options, monitor).use { it.readBytes() }
 
     override public fun fetchInfo(options: Int, monitor: IProgressMonitor?): IFileInfo {
         val info = super.fetchInfo(options, monitor) as FileInfo
@@ -105,6 +105,13 @@ public class KotlinFileStore(file: File) : LocalFile(file) {
         return emptyArray()
     }
 
+    // LocalFile lists the directory on the disk. Workspace refresh relies on this method and
+    // would remove all the light classes, because there are no such files.
+    override public fun childInfos(options: Int, monitor: IProgressMonitor?): Array<IFileInfo> =
+            childNames(options, monitor)
+                    .map { getChild(it).fetchInfo(options, monitor) }
+                    .toTypedArray()
+
     override fun getFileSystem(): IFileSystem = KotlinFileSystem.getInstance()
 
     override public fun mkdir(options: Int, monitor: IProgressMonitor?): IFileStore = this
@@ -130,8 +137,9 @@ public class KotlinFileStore(file: File) : LocalFile(file) {
     }
 
     private inline fun <reified T : IResource> findResourceInWorkspace(search: (URI) -> Array<T>?): T? {
-        val absolutePath = file.toURI().path
-        val pathRelatedToKtFileSystem = URI(KotlinFileSystem.SCHEME, null, absolutePath, null)
+        // The path is one inside the workspace, not on the disk. File.toURI() would resolve it against
+        // the current drive on Windows ("/C:/project/..."), and no resource would be found by such a location.
+        val pathRelatedToKtFileSystem = URI(KotlinFileSystem.SCHEME, null, file.invariantSeparatorsPath, null)
         val resources = search(pathRelatedToKtFileSystem)
         return if (resources != null && resources.isNotEmpty()) {
             assert(resources.size == 1, { "By ${pathRelatedToKtFileSystem} found more than one file" })

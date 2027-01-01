@@ -74,4 +74,7 @@ class KotlinExternalReadOnlyEditor : KotlinFileEditor() {
     
     override val parsedFile: KtFile?
         get() = (getEditorInput() as KotlinExternalEditorInput).ktFile
+
+    override val javaProject: IJavaProject?
+        get() = (getEditorInput() as? KotlinExternalEditorInput)?.javaProject
 }

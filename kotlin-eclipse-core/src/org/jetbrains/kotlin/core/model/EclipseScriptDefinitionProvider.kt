@@ -6,9 +6,10 @@ import org.jetbrains.kotlin.core.script.ScriptTemplateContribution
 import org.jetbrains.kotlin.core.script.template.ProjectScriptTemplate
 import org.jetbrains.kotlin.core.utils.ProjectUtils
 import org.jetbrains.kotlin.core.utils.asResource
-import org.jetbrains.kotlin.scripting.definitions.KotlinScriptDefinition
+import org.jetbrains.kotlin.scripting.definitions.ScriptCompilationConfigurationFromLegacyTemplate
 import org.jetbrains.kotlin.scripting.definitions.ScriptDefinition
 import org.jetbrains.kotlin.scripting.definitions.ScriptDefinitionProvider
+import org.jetbrains.kotlin.scripting.definitions.ScriptEvaluationConfigurationFromHostConfiguration
 import org.jetbrains.kotlin.scripting.resolve.KtFileScriptSource
 import java.io.File
 import java.net.URLClassLoader
@@ -32,11 +33,8 @@ class EclipseScriptDefinitionProvider : ScriptDefinitionProvider {
     override fun findDefinition(script: SourceCode): ScriptDefinition? =
             scriptDefinitions.first { it.isScript(script) }
 
-    override fun findScriptDefinition(fileName: String): KotlinScriptDefinition? =
-            scriptDefinitions.map { it.legacyDefinition }.first { it.isScript(fileName) }
-
-    override fun getDefaultScriptDefinition() =
-            getDefaultDefinition().legacyDefinition
+    override val currentDefinitions: Sequence<ScriptDefinition>
+        get() = scriptDefinitions
 
     override fun getKnownFilenameExtensions(): Sequence<String> =
             scriptDefinitions.map { it.fileExtension }
@@ -78,22 +76,22 @@ private class WrappedContribution(val contribution: ScriptTemplateContribution) 
         get() {
             return _definition ?: run {
                 try {
+                    val hostConfiguration = ScriptingHostConfiguration {
+                        getScriptingClass(JvmGetScriptingClass())
+                        configurationDependencies(JvmDependency(extractClasspath(contribution.template) + scriptingDependencies))
+                    }
+
                     if (contribution.template.hasAnnotation<KotlinScript>()) {
                         ScriptDefinition.FromTemplate(
-                                baseHostConfiguration = ScriptingHostConfiguration {
-                                    getScriptingClass(JvmGetScriptingClass())
-                                    configurationDependencies(JvmDependency(extractClasspath(contribution.template) + scriptingDependencies))
-                                },
+                                baseHostConfiguration = hostConfiguration,
                                 template = contribution.template,
                                 contextClass = contribution.template
                         )
                     } else {
-                        ScriptDefinition.FromLegacyTemplate(
-                                hostConfiguration = ScriptingHostConfiguration {
-                                    getScriptingClass(JvmGetScriptingClass())
-                                    configurationDependencies(JvmDependency(extractClasspath(contribution.template) + scriptingDependencies))
-                                },
-                                template = contribution.template
+                        ScriptDefinition.FromConfigurations(
+                                hostConfiguration,
+                                ScriptCompilationConfigurationFromLegacyTemplate(hostConfiguration, contribution.template),
+                                ScriptEvaluationConfigurationFromHostConfiguration(hostConfiguration)
                         )
                     }
                 } catch (e: Exception) {

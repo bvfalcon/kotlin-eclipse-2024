@@ -63,8 +63,8 @@ public class EclipseJavaClass(javaElement: ITypeBinding) : EclipseJavaClassifier
 
     override val outerClass: JavaClass?
         get() = binding.getDeclaringClass()?.let { EclipseJavaClass(it) }
-    override val permittedTypes: Collection<JavaClassifierType>
-        get() = emptyList() //TODO
+    override val permittedTypes: Sequence<JavaClassifierType>
+        get() = emptySequence() //TODO
     override val recordComponents: Collection<JavaRecordComponent>
         get() = emptyList() // TODO
 

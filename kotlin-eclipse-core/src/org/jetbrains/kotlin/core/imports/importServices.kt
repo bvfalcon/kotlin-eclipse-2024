@@ -179,7 +179,7 @@ class DefaultImportPredicate(
     platform: PlatformDependentAnalyzerServices,
     languageVersionSettings: LanguageVersionSettings
 ) : (ImportCandidate) -> Boolean {
-    private val defaultImports = platform.getDefaultImports(languageVersionSettings, true)
+    private val defaultImports = platform.defaultImportsProvider.getDefaultImports(includeLowPriorityImports = true)
 
     override fun invoke(candidate: ImportCandidate): Boolean =
         candidate.fullyQualifiedName

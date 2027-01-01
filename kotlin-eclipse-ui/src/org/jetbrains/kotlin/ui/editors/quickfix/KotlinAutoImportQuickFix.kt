@@ -99,7 +99,7 @@ fun replaceImports(newImports: List<String>, file: IFile, document: IDocument) {
     document.replace(startOffset, endOffset - startOffset, imports)
 }
 
-private fun placeStrImports(importsDirectives: List<String>, file: IFile, document: IDocument): Int {
+fun placeStrImports(importsDirectives: List<String>, file: IFile, document: IDocument): Int {
     if (importsDirectives.isEmpty()) return -1
 
     val placeElement = findNodeToNewImport(file)

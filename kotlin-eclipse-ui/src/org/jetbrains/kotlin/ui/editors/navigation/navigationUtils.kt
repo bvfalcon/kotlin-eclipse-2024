@@ -16,6 +16,7 @@
 *******************************************************************************/
 package org.jetbrains.kotlin.ui.editors.navigation
 
+import org.eclipse.jdt.core.IJavaElement
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
@@ -83,7 +84,16 @@ private val RUNTIME_SOURCE_MAPPER = KOTLIN_SOURCE_PATH.createSourceMapperWithRoo
 fun gotoElement(descriptor: DeclarationDescriptor, fromElement: KtElement,
                 fromEditor: KotlinEditor, javaProject: IJavaProject) {
     val elementWithSource = getElementWithSource(descriptor, javaProject.project)
-    if (elementWithSource != null) gotoElement(elementWithSource, descriptor, fromElement, fromEditor, javaProject)
+    if (elementWithSource != null) {
+        gotoElement(elementWithSource, descriptor, fromElement, fromEditor, javaProject)
+    } else {
+        findJavaDeclaration(descriptor, javaProject)?.let(::openJavaElement)
+    }
+}
+
+private fun openJavaElement(javaElement: IJavaElement) {
+    val editorPart = EditorUtility.openInEditor(javaElement, OpenStrategy.activateOnOpen())
+    JavaUI.revealInEditor(editorPart, javaElement)
 }
 
 fun getElementWithSource(descriptor: DeclarationDescriptor, project: IProject): SourceElement? {
@@ -244,7 +254,7 @@ private fun tryToFindExternalClassInStdlib(
     val content = String(source)
     val ktFile = createKtFile(content, KtPsiFactory(fromElement), "dummy.kt")
     
-    return openKotlinEditorForExternalFile(content, name, pckg, ktFile)
+    return openKotlinEditorForExternalFile(content, name, pckg, ktFile, javaProject)
 }
 
 fun getSourceFileForElement(element: KtElement, descriptor: DeclarationDescriptor): KtFile? {
@@ -335,7 +345,8 @@ private fun findEditorPart(
                 elementFile.text,
                 elementFile.name,
                 getFqNameInsideArchive(directory.toString()),
-                elementFile as KtFile)
+                elementFile as KtFile,
+                javaProject)
     }
     
     return null
@@ -352,9 +363,10 @@ private fun openKotlinEditorForExternalFile(
         sourceText: String,
         sourceName: String,
         packageFqName: String,
-        ktFile: KtFile): IEditorPart? {
+        ktFile: KtFile,
+        javaProject: IJavaProject): IEditorPart? {
     val storage = StringStorage(sourceText, sourceName, packageFqName)
-    val input = KotlinExternalEditorInput(ktFile, storage)
+    val input = KotlinExternalEditorInput(ktFile, javaProject, storage)
     return openEditorForExternalFile(input, KotlinExternalReadOnlyEditor.EDITOR_ID)
 }
 
@@ -384,4 +396,4 @@ private fun openInEditor(file: IFile): IEditorPart {
     return IDE.openEditor(page, file, false)
 }
 
-private fun IPath.createSourceMapperWithRoot(): SourceMapper = SourceMapper(this, "", emptyMap<Any, Any>())
+private fun IPath.createSourceMapperWithRoot(): SourceMapper = SourceMapper(this, "", mutableMapOf<String, String>())

@@ -12,8 +12,8 @@ import org.jetbrains.kotlin.config.LanguageFeature
 import org.jetbrains.kotlin.config.LanguageVersionSettings
 import org.jetbrains.kotlin.core.resolve.KotlinResolutionFacade
 import org.jetbrains.kotlin.core.utils.ProjectUtils
+import org.jetbrains.kotlin.core.log.KotlinLogger
 import org.jetbrains.kotlin.descriptors.*
-import org.jetbrains.kotlin.eclipse.ui.utils.KotlinEclipseScope
 import org.jetbrains.kotlin.eclipse.ui.utils.KotlinImageProvider
 import org.jetbrains.kotlin.idea.FrontendInternals
 import org.jetbrains.kotlin.idea.imports.importableFqName
@@ -27,6 +27,8 @@ import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.*
+import org.jetbrains.kotlin.renderer.DescriptorRenderer
+import org.jetbrains.kotlin.resolve.descriptorUtil.fqNameUnsafe
 import org.jetbrains.kotlin.resolve.BindingContext
 import org.jetbrains.kotlin.resolve.ImportedFromObjectCallableDescriptor
 import org.jetbrains.kotlin.resolve.bindingContextUtil.getDataFlowInfoBefore
@@ -51,6 +53,33 @@ import org.jetbrains.kotlin.ui.editors.codeassist.KotlinBasicCompletionProposal
 import org.jetbrains.kotlin.ui.editors.codeassist.KotlinImportCallableCompletionProposal
 import org.jetbrains.kotlin.ui.refactorings.extract.parentsWithSelf
 import java.util.*
+import java.util.zip.ZipFile
+import java.util.concurrent.ConcurrentHashMap
+import java.io.IOException
+import org.eclipse.jdt.core.IType
+import org.eclipse.jdt.core.IPackageFragmentRoot
+import org.eclipse.jdt.core.IJavaElement
+
+// Whether a jar was compiled from Kotlin, by its path and modification time
+private val kotlinJars = ConcurrentHashMap<Pair<String, Long>, Boolean>()
+
+// Functions that can be imported are declared in Kotlin only, and resolving the classes of large Java
+// libraries to find that out takes seconds
+private fun IType.mayBeWrittenInKotlin(): Boolean {
+    val root = getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT) as IPackageFragmentRoot
+    if (!root.isArchive) return compilationUnit?.elementName?.endsWith(".java") != true
+
+    val jar = root.resource?.location?.toFile() ?: root.path.toFile()
+    return kotlinJars.getOrPut(jar.path to jar.lastModified()) {
+        try {
+            ZipFile(jar).use { zip ->
+                zip.stream().anyMatch { it.name.startsWith("META-INF/") && it.name.endsWith(".kotlin_module") }
+            }
+        } catch (e: IOException) {
+            true
+        }
+    }
+}
 
 class KotlinReferenceVariantsHelper(
     val bindingContext: BindingContext,
@@ -345,7 +374,14 @@ class KotlinReferenceVariantsHelper(
                 }
         }
 
-        return descriptors.distinctBy { (it.descriptor as? ImportedFromObjectCallableDescriptor<*>)?.callableFromObject ?: it.descriptor }
+        // A function may be found several times: with different substitutions of its type parameters, or in two
+        // copies of a library. So declarations are compared by signature. Proposals without an import come first,
+        // so that they are kept for symbols that are already visible
+        return descriptors.sortedBy { it is KotlinBasicCompletionProposal.Proposal }.distinctBy {
+            val declaration =
+                ((it.descriptor as? ImportedFromObjectCallableDescriptor<*>)?.callableFromObject ?: it.descriptor).original
+            declaration.fqNameUnsafe.asString() to DescriptorRenderer.FQ_NAMES_IN_TYPES.render(declaration)
+        }
     }
 
     private fun MutableSet<KotlinBasicCompletionProposal>.processAll(
@@ -361,15 +397,15 @@ class KotlinReferenceVariantsHelper(
         identifierPart: String?,
         allowNoReceiver: Boolean
     ) {
-        runBlocking {
-            val tempJobs = mutableListOf<Job>()
-            tempJobs += KotlinEclipseScope.launch {
-                addNonExtensionMembers(receiverTypes, kindFilter, nameFilter, constructorFilter = { it.isInner })
-            }
-            tempJobs += KotlinEclipseScope.launch {
-                addMemberExtensions(implicitReceiverTypes, receiverTypes, callType, kindFilter, nameFilter)
-            }
-            tempJobs += KotlinEclipseScope.launch {
+        // Sequentially: the set is not thread safe, and a symbol that is already visible has to win over the same
+        // symbol proposed with an import
+        // A failure in one source of proposals must not leave the user without the others
+        skippingFailures { addNonExtensionMembers(receiverTypes, kindFilter, nameFilter, constructorFilter = { it.isInner }) }
+        skippingFailures { addMemberExtensions(implicitReceiverTypes, receiverTypes, callType, kindFilter, nameFilter) }
+        skippingFailures { addScopeAndSyntheticExtensions(resolutionScope, receiverTypes, callType, kindFilter, nameFilter) }
+        // Takes seconds for the first letters of a name, too long for proposals shown by themselves
+        if (!KotlinCompletionUtils.automaticRequest) {
+            skippingFailures {
                 addNotImportedTopLevelCallables(
                     receiverTypes,
                     kindFilter,
@@ -380,16 +416,19 @@ class KotlinReferenceVariantsHelper(
                     identifierPart,
                     allowNoReceiver
                 )
-                println("Finished!")
             }
-            tempJobs += KotlinEclipseScope.launch {
-                addScopeAndSyntheticExtensions(resolutionScope, receiverTypes, callType, kindFilter, nameFilter)
-            }
-            tempJobs.joinAll()
         }
     }
 
-    private suspend fun MutableSet<KotlinBasicCompletionProposal>.addNotImportedTopLevelCallables(
+    private inline fun <T> skippingFailures(block: () -> T): T? =
+        try {
+            block()
+        } catch (e: RuntimeException) {
+            KotlinLogger.logWarning("Some completion proposals are skipped: ${e.message}")
+            null
+        }
+
+    private fun MutableSet<KotlinBasicCompletionProposal>.addNotImportedTopLevelCallables(
         receiverTypes: Collection<KotlinType>,
         kindFilter: DescriptorKindFilter,
         nameFilter: (Name) -> Boolean,
@@ -412,11 +451,21 @@ class KotlinReferenceVariantsHelper(
 
             val tempClassNames = hashMapOf<String, String>()
 
+            // Packages of the found callables
+            val callablePackages = linkedSetOf<String>()
+
             val collector = object : MethodNameMatchRequestor() {
                 override fun acceptMethodNameMatch(match: MethodNameMatch) {
                     if (Flags.isPublic(match.modifiers)) {
-                        tempClassNames[match.method.declaringType.getTypeQualifiedName('.')] =
-                            match.method.declaringType.packageFragment.elementName
+                        val type = match.method.declaringType
+                        if (type.mayBeWrittenInKotlin()) {
+                            val packageName = type.packageFragment.elementName
+                            // Only objects have members which can be imported, loading other classes is a waste
+                            if (type.declaringType != null || type.getField("INSTANCE").exists()) {
+                                tempClassNames[type.getTypeQualifiedName('.')] = packageName
+                            }
+                            callablePackages.add(packageName)
+                        }
                     }
                 }
             }
@@ -454,15 +503,11 @@ class KotlinReferenceVariantsHelper(
                 null
             )
 
-            val tempPackages = mutableListOf<PackageViewDescriptor>()
-
             val tempClasses = tempClassNames.mapNotNull { (className, packageName) ->
                 val tempClassId = ClassId(FqName(packageName), FqName(className), false)
-                moduleDescriptor.findClassAcrossModuleDependencies(tempClassId) ?: run {
-                    tempPackages.add(resolutionFacade.moduleDescriptor.getPackage(FqName(packageName)))
-                    null
-                }
-            }
+                // Fails for a class with a supertype or a signature from a library that is not in the class path
+                skippingFailures { moduleDescriptor.findClassAcrossModuleDependencies(tempClassId) }
+            }.filter { it.kind == ClassKind.OBJECT }
 
             val importsSet = ktFile.importDirectives
                 .mapNotNull { it.importedFqName?.asString() }
@@ -470,10 +515,7 @@ class KotlinReferenceVariantsHelper(
 
             val originPackage = ktFile.packageFqName.asString()
 
-            fun MemberScope.filterByKindAndName() = getDescriptorsFiltered(
-                kindFilter.intersect(CALLABLES),
-                nameFilter
-            ).asSequence()
+            fun Collection<DeclarationDescriptor>.filterApplicable() = asSequence()
                 .filterIsInstance<CallableDescriptor>()
                 .filter { callDesc ->
                     val tempFuzzy = callDesc.fuzzyExtensionReceiverType()
@@ -496,11 +538,25 @@ class KotlinReferenceVariantsHelper(
                             callDesc.importableFqName?.parent()?.asString() != originPackage
                 }.toList()
 
-            val tempDeferreds =
-                tempPackages.map { desc -> KotlinEclipseScope.async { desc.memberScope.filterByKindAndName() } } +
-                        tempClasses.map { desc -> KotlinEclipseScope.async { desc.unsubstitutedMemberScope.filterByKindAndName() } }
+            // A package is asked for its callables by their names: listing all of its members loads every class
+            // of it, which for a few packages of libraries takes gigabytes of memory
+            val topLevelCallables = callablePackages.flatMap { packageName ->
+                skippingFailures {
+                    val scope = resolutionFacade.moduleDescriptor.getPackage(FqName(packageName)).memberScope
+                    (scope.getFunctionNames() + scope.getVariableNames()).filter(nameFilter).flatMap { name ->
+                        scope.getContributedFunctions(name, NoLookupLocation.FROM_IDE) +
+                                scope.getContributedVariables(name, NoLookupLocation.FROM_IDE)
+                    }
+                }.orEmpty()
+            }
 
-            val tempDescriptors = tempDeferreds.awaitAll().flatten()
+            val tempDescriptors =
+                topLevelCallables.filter { kindFilter.intersect(CALLABLES).accepts(it) }.filterApplicable() +
+                        tempClasses.flatMap {
+                            it.unsubstitutedMemberScope
+                                .getDescriptorsFiltered(kindFilter.intersect(CALLABLES), nameFilter)
+                                .filterApplicable()
+                        }
 
             tempDescriptors
                 .map {

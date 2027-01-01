@@ -52,7 +52,7 @@ class EclipseOptimizedJavaClass(val eclipseClass: IType) : JavaClass {
     override val outerClass: JavaClass?
         get() = throw UnsupportedOperationException()
 
-    override val permittedTypes: Collection<JavaClassifierType>
+    override val permittedTypes: Sequence<JavaClassifierType>
         get() = throw UnsupportedOperationException()
 
     override val recordComponents: Collection<JavaRecordComponent>

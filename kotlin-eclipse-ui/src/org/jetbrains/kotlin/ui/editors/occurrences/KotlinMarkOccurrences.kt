@@ -28,6 +28,15 @@ import org.eclipse.jface.viewers.ISelection
 import org.eclipse.search.ui.text.Match
 import org.eclipse.ui.ISelectionListener
 import org.eclipse.ui.IWorkbenchPart
+import org.jetbrains.kotlin.core.resolve.KotlinAnalyzer
+import org.jetbrains.kotlin.descriptors.ConstructorDescriptor
+import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
+import org.jetbrains.kotlin.descriptors.TypeAliasDescriptor
+import org.jetbrains.kotlin.descriptors.impl.TypeAliasConstructorDescriptor
+import org.jetbrains.kotlin.psi.KtSimpleNameExpression
+import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
+import org.jetbrains.kotlin.resolve.BindingContext
+import org.jetbrains.kotlin.resolve.source.KotlinSourceElement
 import org.jetbrains.kotlin.core.builder.KotlinPsiManager
 import org.jetbrains.kotlin.core.model.runJob
 import org.jetbrains.kotlin.core.references.resolveToSourceDeclaration
@@ -78,8 +87,9 @@ class KotlinMarkOccurrences(private val kotlinEditor: KotlinCommonEditor) : ISel
     
     private fun findOccurrences(editor: KotlinCommonEditor, jetElement: KtElement, file: IFile): List<Position> {
         val sourceElements = jetElement.resolveToSourceDeclaration()
-        if (sourceElements.isEmpty()) return emptyList()
-        
+        // The search below finds Kotlin declarations only, those from Java and libraries are matched in the file itself
+        if (sourceElements.none { it is KotlinSourceElement }) return findReferencesInFile(editor, jetElement)
+
         val searchingElements = getSearchingElements(sourceElements)
         
         val querySpecification = KotlinScopedQuerySpecification(searchingElements, listOf(file), 
@@ -99,6 +109,27 @@ class KotlinMarkOccurrences(private val kotlinEditor: KotlinCommonEditor) : ISel
         }
     }
     
+    private fun findReferencesInFile(editor: KotlinCommonEditor, element: KtElement): List<Position> {
+        if (element !is KtSimpleNameExpression) return emptyList()
+
+        val ktFile = element.containingKtFile
+        val context = KotlinAnalyzer.analyzeFile(ktFile).analysisResult.bindingContext
+        val target = context[BindingContext.REFERENCE_TARGET, element]?.toOccurrenceTarget() ?: return emptyList()
+        val document = editor.getDocumentSafely() ?: return emptyList()
+
+        return ktFile.collectDescendantsOfType<KtSimpleNameExpression>()
+            .filter { context[BindingContext.REFERENCE_TARGET, it]?.toOccurrenceTarget() == target }
+            .map { Position(it.getTextDocumentOffset(document), it.textLength) }
+    }
+
+    // A constructor call and a type alias stand for the class itself
+    private fun DeclarationDescriptor.toOccurrenceTarget(): DeclarationDescriptor = when (this) {
+        is TypeAliasConstructorDescriptor -> underlyingConstructorDescriptor.constructedClass.original
+        is ConstructorDescriptor -> constructedClass.original
+        is TypeAliasDescriptor -> classDescriptor?.original ?: original
+        else -> original
+    }
+
     private fun getSearchingElements(sourceElements: List<SourceElement>): List<SourceElement> {
         val classOrObjects = getContainingClassOrObjectForConstructor(sourceElements)
         return classOrObjects.ifEmpty { sourceElements }

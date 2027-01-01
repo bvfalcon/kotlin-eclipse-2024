@@ -16,7 +16,10 @@ import org.jetbrains.kotlin.descriptors.ClassDescriptor;
 import org.jetbrains.kotlin.descriptors.DeclarationDescriptor;
 import org.jetbrains.kotlin.descriptors.DeclarationDescriptorWithSource;
 import org.jetbrains.kotlin.descriptors.SourceElement;
+import org.jetbrains.kotlin.descriptors.impl.TypeAliasConstructorDescriptor;
 import org.jetbrains.kotlin.resolve.DescriptorToSourceUtils;
+import org.jetbrains.kotlin.resolve.DescriptorUtils;
+import org.jetbrains.kotlin.serialization.deserialization.descriptors.DeserializedTypeAliasDescriptor;
 
 // Note: copied with some changes from DescriptorToSourceUtils
 public class EclipseDescriptorUtils {
@@ -32,8 +35,32 @@ public class EclipseDescriptorUtils {
         }
     }
 
+    /**
+     * Finds the descriptor with the declaration which should be shown for the given one:
+     * a class or a constructor for a type alias from a library, for example kotlin.collections.ArrayList,
+     * and the original member for an inherited one.
+     */
     @NotNull
-    public static List<SourceElement> descriptorToDeclarations(@NotNull DeclarationDescriptor descriptor, @NotNull IProject project) {
+    public static DeclarationDescriptor getDeclaredDescriptor(@NotNull DeclarationDescriptor descriptor) {
+        if (descriptor instanceof TypeAliasConstructorDescriptor) {
+            TypeAliasConstructorDescriptor constructor = (TypeAliasConstructorDescriptor) descriptor;
+            if (constructor.getTypeAliasDescriptor() instanceof DeserializedTypeAliasDescriptor) {
+                return constructor.getUnderlyingConstructorDescriptor();
+            }
+        } else if (descriptor instanceof DeserializedTypeAliasDescriptor) {
+            ClassDescriptor classDescriptor = ((DeserializedTypeAliasDescriptor) descriptor).getClassDescriptor();
+            if (classDescriptor != null) {
+                return classDescriptor;
+            }
+        } else if (descriptor instanceof CallableMemberDescriptor) {
+            return DescriptorUtils.unwrapFakeOverride((CallableMemberDescriptor) descriptor);
+        }
+        return descriptor;
+    }
+
+    @NotNull
+    public static List<SourceElement> descriptorToDeclarations(@NotNull DeclarationDescriptor original, @NotNull IProject project) {
+        DeclarationDescriptor descriptor = getDeclaredDescriptor(original);
         if (KotlinBuiltIns.isBuiltIn(descriptor)) {
             
             Collection<DeclarationDescriptor> effectiveReferencedDescriptors = DescriptorToSourceUtils.getEffectiveReferencedDescriptors(descriptor);

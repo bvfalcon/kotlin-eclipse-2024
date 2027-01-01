@@ -2,9 +2,9 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: kotlin-eclipse-ui-test
 Bundle-SymbolicName: org.jetbrains.kotlin.ui.tests;singleton:=true
-Bundle-Version: 1.8.10.qualifier
-Bundle-Vendor: JetBrains
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-Version: 2.3.21.qualifier
+Bundle-Vendor: Kaban77
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ClassPath: .,
  lib/gson-2.3.1.jar
 Require-Bundle: org.jetbrains.kotlin.bundled-compiler,

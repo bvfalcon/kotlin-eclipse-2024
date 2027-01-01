@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <feature
       id="org.jetbrains.kotlin.weaving.feature"
-      label="kotlin-weaving-feature"
-      version="1.8.10.qualifier"
-      provider-name="JetBrains">
+      label="Kotlin for Eclipse IDE - weaving"
+      version="2.3.21.qualifier"
+      provider-name="Kaban77">
 
    <includes
          id="org.eclipse.equinox.weaving.sdk"

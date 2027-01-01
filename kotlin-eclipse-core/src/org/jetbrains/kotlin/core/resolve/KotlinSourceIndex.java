@@ -20,7 +20,6 @@ import org.jetbrains.kotlin.core.resolve.sources.LibrarySourcesIndex;
 import org.jetbrains.kotlin.core.resolve.sources.LibrarySourcesIndexKt;
 import org.jetbrains.kotlin.idea.KotlinFileType;
 
-import com.intellij.openapi.components.ServiceManager;
 import com.intellij.openapi.project.Project;
 
 public class KotlinSourceIndex {
@@ -29,7 +28,7 @@ public class KotlinSourceIndex {
     
     public static KotlinSourceIndex getInstance(IJavaProject javaProject) {
         Project ideaProject = KotlinEnvironment.Companion.getEnvironment(javaProject.getProject()).getProject();
-        return ServiceManager.getService(ideaProject, KotlinSourceIndex.class);
+        return ideaProject.getService(KotlinSourceIndex.class);
     }
     
     public static boolean isKotlinSource(String shortFileName) {
