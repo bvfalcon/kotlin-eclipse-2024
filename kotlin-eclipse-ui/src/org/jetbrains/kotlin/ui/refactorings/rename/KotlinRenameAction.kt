@@ -16,6 +16,12 @@
  *******************************************************************************/
 package org.jetbrains.kotlin.ui.refactorings.rename
 
+import org.jetbrains.kotlin.psi.KtConstructor
+import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.eclipse.ui.IWorkbenchWindow
+import org.eclipse.ltk.core.refactoring.participants.RenameProcessor
+import org.jetbrains.kotlin.psi.KtNamedDeclaration
+import org.eclipse.jdt.core.IField
 import org.eclipse.core.commands.operations.IUndoableOperation
 import org.eclipse.core.commands.operations.OperationHistoryFactory
 import org.eclipse.core.resources.IResource
@@ -173,6 +179,7 @@ fun createRenameSupport(javaElement: IJavaElement, newName: String): RenameSuppo
                 RenameSupport.create(element, newName, updateStrategy)
             }
         }
+        is IField -> RenameSupport.create(javaElement, newName, updateStrategy)
         else -> throw UnsupportedOperationException("Rename refactoring for ${javaElement} is not supported")
     }
 }
@@ -200,6 +207,23 @@ fun doRename(sourceElements: List<SourceElement>, newName: String, editor: Kotli
         }
     }
     
+    // Kotlin declarations which the refactoring of Java can't rename
+    val declaration = (sourceElements.firstOrNull() as? KotlinSourceElement)?.psi
+    val processor = when {
+        declaration is KtNamedDeclaration && isRenamedAsCallable(declaration) ->
+            KotlinCallableRenameProcessor(declaration, newName)
+
+        declaration is KtClassOrObject && declaration.name != null -> KotlinClassRenameProcessor(declaration, newName)
+        declaration is KtConstructor<*> ->
+            KotlinClassRenameProcessor(declaration.getContainingClassOrObject(), newName)
+
+        else -> null
+    }
+    if (processor != null) {
+        performRename(processor, editor.getSite().getWorkbenchWindow())
+        return
+    }
+
     val lightElements = sourceElementsToLightElements(sourceElements)
     if (lightElements.isNotEmpty()) {
         renameByJavaElement(lightElements)
@@ -211,5 +235,21 @@ fun doRename(sourceElements: List<SourceElement>, newName: String, editor: Kotli
                 renameLocalKotlinElement(element)
             }
         }
+    }
+}
+
+internal fun performRename(processor: RenameProcessor, window: IWorkbenchWindow) {
+    val helper = RefactoringExecutionHelper(
+        RenameRefactoring(processor),
+        RefactoringCore.getConditionCheckingFailedSeverity(),
+        RefactoringSaveHelper.SAVE_REFACTORING,
+        window.shell,
+        window
+    )
+    try {
+        // The analysis reads the workspace, so the change is created in the thread of the user interface
+        helper.perform(false, false)
+    } catch (e: InterruptedException) {
+        // skip
     }
 }
