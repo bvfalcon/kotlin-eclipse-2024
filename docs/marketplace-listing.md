@@ -41,5 +41,5 @@ Kotlin is a trademark of the Kotlin Foundation. Eclipse IDE is a trademark of Ec
 
 ## Pictures to prepare
 
-- A logo of your own. Don't use the Kotlin or Eclipse logos.
+- Logo: `docs/marketplace/logo-110x80.png` (`logo-440x320.png` and `logo.svg` are the same picture in larger form).
 - Screenshots: completion, the Open Implementation popup, the Refactor menu. Use a sample project, not work code.
