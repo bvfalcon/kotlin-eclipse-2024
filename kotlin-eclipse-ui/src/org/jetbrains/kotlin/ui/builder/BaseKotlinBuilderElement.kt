@@ -4,19 +4,15 @@ import org.eclipse.core.resources.IFile
 import org.eclipse.core.resources.IProject
 import org.eclipse.core.resources.IResourceDelta
 import org.eclipse.core.resources.ResourcesPlugin
-import org.eclipse.core.runtime.Status
-import org.eclipse.core.runtime.jobs.Job
 import org.eclipse.jdt.core.IJavaProject
 import org.eclipse.ui.PlatformUI
 import org.jetbrains.kotlin.core.asJava.KotlinLightClassGeneration
 import org.jetbrains.kotlin.core.builder.KotlinPsiManager
 import org.jetbrains.kotlin.core.model.KotlinScriptEnvironment
-import org.jetbrains.kotlin.core.model.runJob
 import org.jetbrains.kotlin.core.resolve.KotlinAnalyzer
 import org.jetbrains.kotlin.core.resolve.lang.java.structure.EclipseJavaElementUtil
 import org.jetbrains.kotlin.eclipse.ui.utils.EditorUtil
 import org.jetbrains.kotlin.resolve.diagnostics.Diagnostics
-import org.jetbrains.kotlin.ui.KotlinPluginUpdater
 import org.jetbrains.kotlin.ui.editors.KotlinFileEditor
 import org.jetbrains.kotlin.ui.editors.annotations.AnnotationManager
 import org.jetbrains.kotlin.ui.editors.annotations.DiagnosticAnnotation
@@ -105,13 +101,6 @@ abstract class BaseKotlinBuilderElement {
         commitFiles(existingAffectedFiles)
 
         KotlinLightClassGeneration.updateLightClasses(javaProject.project, kotlinAffectedFiles)
-        if (kotlinAffectedFiles.isNotEmpty()) {
-
-            runJob("Checking for update", Job.DECORATE) {
-                KotlinPluginUpdater.kotlinFileEdited()
-                Status.OK_STATUS
-            }
-        }
 
         val ktFiles = existingAffectedFiles.map { KotlinPsiManager.getParsedFile(it) }
 

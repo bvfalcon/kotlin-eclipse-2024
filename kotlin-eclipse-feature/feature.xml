@@ -1,20 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <feature
       id="org.jetbrains.kotlin.feature"
-      label="Kotlin"
+      label="Kotlin for Eclipse IDE (community fork)"
       version="2.3.21.qualifier"
-      provider-name="JetBrains">
+      provider-name="Kaban77">
 
-   <description url="http://kotlinlang.org/">
-      Kotlin language support for Kotlin 2.3.21
+   <description url="https://github.com/Kaban77/kotlin-eclipse">
+      Kotlin language support (compiler 2.3.21): editor, navigation, refactoring, Maven projects.
+      A community fork, not affiliated with or supported by JetBrains.
    </description>
 
-   <copyright url="http://www.jetbrains.com/">
-      Copyright 2010-2022 JetBrains s.r.o.
+   <copyright url="https://github.com/Kaban77/kotlin-eclipse">
+      Copyright 2010-2022 JetBrains s.r.o. and contributors
    </copyright>
 
-   <license url="">
-      Copyright 2010-2022 JetBrains s.r.o.
+   <license url="http://www.apache.org/licenses/LICENSE-2.0">
+      Copyright 2010-2022 JetBrains s.r.o. and contributors
 
 Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
 you may not use this file except in compliance with the License.

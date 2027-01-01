@@ -14,21 +14,17 @@
  * limitations under the License.
  *
  *******************************************************************************/
-package org.jetbrains.kotlin.preferences
+package org.jetbrains.kotlin.ui
 
-import org.eclipse.core.runtime.preferences.AbstractPreferenceInitializer
-import org.jetbrains.kotlin.ui.Activator
-import org.jetbrains.kotlin.ui.KotlinPluginUpdater
-import java.util.Random
-import org.jetbrains.kotlin.core.preferences.CompilerPlugin
-import org.eclipse.jface.preference.IPreferenceStore
+import org.eclipse.swt.SWT
+import org.eclipse.swt.layout.GridData
 
-class KotlinPreferenceInitializer : AbstractPreferenceInitializer() {
-    override fun initializeDefaultPreferences() {
-        val kotlinStore = Activator.getDefault().preferenceStore
-        with(kotlinStore) {
-            setDefault(KotlinPluginUpdater.LAST_UPDATE_CHECK, 0L)
-            setDefault(KotlinPluginUpdater.USER_ID, 0L)
-        }
-    }
+fun gridData(
+            horizontalAlignment: Int = SWT.BEGINNING,
+            verticalAlignment: Int = SWT.CENTER,
+            grabExcessHorizontalSpace: Boolean = false,
+            grabExcessVerticalSpace: Boolean = false,
+            horizontalSpan: Int = 1,
+            verticalSpan: Int = 1): GridData {
+    return GridData(horizontalAlignment, verticalAlignment, grabExcessHorizontalSpace, grabExcessVerticalSpace, horizontalSpan, verticalSpan)
 }

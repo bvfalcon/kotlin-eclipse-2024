@@ -1,17 +1,13 @@
-#### How to publish new Kotlin Eclipse Version
+# How to publish a new version
 
- * Update TeamCity version prefix and reset counter for [Eclipse Build Configuration](https://teamcity.jetbrains.com/admin/editBuild.html?id=buildType:Kotlin_EclipsePlugin)
- * Update version in `maven-build/maven-update-version.launch` launch configuration and execute it
- * Update version in description of [kotlin-eclipse-feature](https://github.com/JetBrains/kotlin-eclipse/blob/master/kotlin-eclipse-feature/feature.xml)
- * Push the changes and wait for the [successful build](https://teamcity.jetbrains.com/viewType.html?buildTypeId=Kotlin_EclipsePlugin&branch_Kotlin=%3Cdefault%3E&tab=buildTypeStatusDiv)
- * *Check that version is correct!*
- * Pin the build and add `release` tag
- * Add release notes at [GitHub Releases](https://github.com/JetBrains/kotlin-eclipse/releases)
- * Upload artifacts to [Eclipse-Plugin package](https://bintray.com/jetbrains/kotlin/eclipse-plugin/view) at BinTray:
-   * Download and unpack artifacts.zip from the [last build with release tag](https://teamcity.jetbrains.com/viewType.html?buildTypeId=Kotlin_EclipsePlugin&branch_Kotlin=%3Cdefault%3E&tab=buildTypeStatusDiv)
-   * Unpack the file into some folder
-   * Download [*pushToBintray.sh*](https://github.com/goodwinnk/bintray-publish-p2-updatesite) script that will help you in uploading files
-   * Execute it (Git Bash (MinGW32) can be used on windows): 
-     ```$ ./pushToBintray.sh BINTRAY_USER_NAME BINTRAY_REST_API_KEY jetbrains kotlin eclipse-plugin NEW_VERSION PATH_TO_UNPACKED_PLUGIN last PREVIOUS_VERSION```
- * **Test that you can install new version from Eclipse!**
+1. Update `CHANGELOG.md`. If the version number changes, change it in the `pom.xml`, `MANIFEST.MF`, `feature.xml` and
+   `category.xml` files and in `README.md`.
+2. Merge into `master` and check that the `kotlin-eclipse` workflow succeeds.
+3. Install `kotlin-eclipse-plugin.zip` built by the workflow into a clean Eclipse and try it.
+4. Tag the commit and create a GitHub release with the zip.
+5. Run the workflow **publish-update-site** (Actions tab). It replaces the update site at
+   <https://kaban77.github.io/kotlin-eclipse/> with the build of the selected branch.
+6. Check **Help > Install New Software...** with that address.
+7. Update the version in the Marketplace listing, see `docs/marketplace-listing.md`.
 
+Before the first publication: choose **GitHub Actions** in the repository **Settings > Pages > Source**.

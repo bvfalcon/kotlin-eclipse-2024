@@ -4,7 +4,7 @@ Bundle-Name: kotlin-eclipse-ui
 Bundle-SymbolicName: org.jetbrains.kotlin.ui;singleton:=true
 Bundle-Version: 2.3.21.qualifier
 Bundle-Activator: org.jetbrains.kotlin.ui.Activator
-Bundle-Vendor: JetBrains
+Bundle-Vendor: Kaban77
 Require-Bundle: org.eclipse.ui,
  org.eclipse.core.runtime;bundle-version="[3.27.0,4.0.0)",
  org.jetbrains.kotlin.core,

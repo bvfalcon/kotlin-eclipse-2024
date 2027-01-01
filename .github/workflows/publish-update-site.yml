@@ -1,0 +1,43 @@
+# Publishes the p2 update site to GitHub Pages. Started only by hand: Actions - publish-update-site - Run workflow.
+# Before the first run choose "GitHub Actions" in Settings - Pages - Source.
+name: publish-update-site
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+      # The libraries of the bundled compiler are downloaded by Gradle, which does not run on Java 25
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - run: ./gradlew getBundled --no-daemon
+        working-directory: kotlin-bundled-compiler
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - run: mvn --batch-mode --update-snapshots clean package
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: kotlin-eclipse-p2updatesite/target/repository
+      - id: deployment
+        uses: actions/deploy-pages@v4

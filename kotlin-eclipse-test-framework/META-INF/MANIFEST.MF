@@ -24,4 +24,4 @@ Import-Package: junit.framework;version="4.10.0",
  org.junit.rules;version="4.10.0"
 Export-Package: org.jetbrains.kotlin.testframework.editor,
  org.jetbrains.kotlin.testframework.utils
-Bundle-Vendor: JetBrains
+Bundle-Vendor: Kaban77
